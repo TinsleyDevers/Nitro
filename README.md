@@ -1,5 +1,7 @@
 # Nitro
 
+<img src="icon-512.png" width="112" height="112" alt="Nitro pixel-art lightning bolt with speed trails">
+
 Faster loading for Minecraft modpacks with hundreds of mods: a NeoForge performance mod that
 cuts startup time and world join time on very high mod counts. Built for NeoForge 21.1.x / Minecraft 1.21.1 and
 measured on a 1017-mod pack: launch to world screen went from 6:53 (original) to about 2:00, and the
@@ -10,6 +12,14 @@ world join after that from about 3:13 to about 2:30. It runs on dedicated server
 runtime (JEI, ModernFix, Puzzles Lib, JAOPCA, MoreCulling, Elysium API): each fix only activates
 when the mod it applies to is present, and every fix has a switch in `config/nitro.properties`.
 (Modrinth coming soon...)
+
+![Nitro startup benchmark on a Minecraft modpack with over 1,000 mod jars](images/startup-benchmark.png)
+
+*The cover compares the earlier Java 21 baseline of 6:53 with a tuned Nitro 1.3.0 run on Java 25 at 1:41. With matching Java 25 settings, Nitro 1.3.0 cut the average from 3:57 to 1:51 across two runs per setup.*
+
+![What Nitro speeds up on NeoForge 1.21.1](images/loading-optimizations.png)
+
+*Gallery backgrounds by Xbox México, cropped and shaded. [Taiga](https://commons.wikimedia.org/wiki/File:Minecraft_-_Taiga.jpg) · [Mountains](https://commons.wikimedia.org/wiki/File:Minecraft_-_1.18_mountains.jpg) · [Nether](https://commons.wikimedia.org/wiki/File:Screenshot_from_the_Minecraft_Nether.png) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).*
 
 ## Java setup
 
@@ -22,7 +32,7 @@ Minecraft's launcher chooses Java before Nitro loads. With Prism closed, Nitro c
 installed Java 25 for a single profile and save a backup of that profile's settings:
 
 ```text
-java -jar nitro-1.3.0.jar --configure-prism "path to the Prism instance folder"
+java -jar nitro-1.3.2.jar --configure-prism "path to the Prism instance folder"
 ```
 
 Pass the folder containing `instance.cfg` and `mmc-pack.json`. Run the command with Java 21 or
@@ -31,7 +41,7 @@ installation. The Modrinth App and CurseForge expose Java selection in their lau
 
 ## Nitro's startup agent
 
-Nitro 1.3.0 loads its bundled agent automatically when the runtime allows dynamic attach. A
+Nitro loads its bundled agent automatically when the runtime allows dynamic attach. A
 short-lived helper uses the same Java installation and attaches to the game that started it.
 The agent speeds up module resolution on Java 21–23, Mixin processing, and jar lookups. Java 24
 and later already have the faster module resolver.
@@ -51,10 +61,6 @@ working across Nitro updates.
 
 Use the path Nitro prints for your launcher. Keep that stub while a launcher points at it,
 because Java checks the path before Minecraft starts.
-
-![Nitro startup benchmark on a Minecraft modpack with over 1,000 mod jars](https://cdn.modrinth.com/data/EC614zDv/images/be9546b1a78b2cd17710cc48c95d3432348d5b5f.png)
-
-![What Nitro speeds up on NeoForge 1.21.1](https://cdn.modrinth.com/data/EC614zDv/images/9782faa9edfa0b50cb7bb9e2a20aa28779dd80a0.png)
 
 ## Will it work on my pack
 
@@ -152,9 +158,8 @@ only method bodies are swapped for delegations to hook classes on the bootstrap 
     freeze", 10 FPS). Only the parts that must touch client state stay on the render thread
     (~10 s); recipe registration and the search index build on a low-priority background thread,
     with a fallback to the stock startup. This one re-implements `JeiStarter.start()` rather than
-    calling JEI's public API, so it applies to a JEI version range (`jeiVersions`, default every
-    build from 19.53.0.425 to 19.57.0.450, each one checked). JEI reworked its config system across
-    that range in three separate builds, so each difference is probed on its own when the first
+    calling JEI's public API, so it applies to a JEI version range (`jeiVersions`, default 19.53
+    through 19.70.0.469). Nitro detects differences in JEI's config and loader APIs when the first
     world is joined, and Nitro checks that everything it touches is present before it takes the
     startup over. When something does not fit, JEI starts normally and Nitro says why in the log.
 15. **Directory packs in memory.** Packs that are folders on disk (`datapacks/`, KubeJS, Moonlight's
@@ -272,7 +277,7 @@ the CPU go while chunks generate:
 | `startupReport` | true | log "Nitro report" timing lines and the fix table at the end of loading |
 | `strictVersions` | false | only apply a mod-specific fix when that mod's version is one Nitro was tested against, on top of the class check that always runs |
 | `startupProfiler` | true | sample the loading threads and report where launch time went, including time spent waiting on the network |
-| `jeiVersions` | `[19.53,19.58)` | JEI version range the async startup applies to |
+| `jeiVersions` | `[19.53,19.70.0.469]` | JEI version range the async startup applies to |
 | `autoAttachAgent` | true | load Nitro's bundled agent automatically during startup |
 | `agentNotice` | true | offer agent setup from the main menu |
 

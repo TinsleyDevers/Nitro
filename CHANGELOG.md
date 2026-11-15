@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.2
+
+- Use the refined pixel-art bolt in the Minecraft mod list, project icon, README, and gallery artwork.
+- Shorten the in-game mod description and point players to the configuration file.
+- Includes the JEI compatibility update from 1.3.1.
+
+## 1.3.1
+
+- Enable background JEI startup through 19.70.0.469 on Minecraft 1.21.1. Existing configs with the
+  old default JEI range are updated automatically. Custom ranges and disabled startup settings are kept.
+- Clarify the log message when a fix requires a supported mod version.
+
 ## 1.3.0
 
 - Restore automatic loading of the bundled startup agent where Java permits dynamic attach.

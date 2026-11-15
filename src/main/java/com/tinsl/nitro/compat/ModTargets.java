@@ -374,8 +374,14 @@ public final class ModTargets {
         switch (decision.state()) {
             case OFF_SHAPE -> LOGGER.warn("Nitro: {} fix skipped, {}. The mod changed since this Nitro build; "
                 + "the game is fine, that one fix is not applied.", group, decision.detail());
-            case OFF_VERSION -> LOGGER.info("Nitro: {} fix skipped ({}). Set strictVersions=false in config/nitro.properties "
-                + "to run it anyway.", group, decision.detail());
+            case OFF_VERSION -> {
+                if (TARGETS.get(group).hardRange()) {
+                    LOGGER.info("Nitro: {} fix skipped ({}). This fix requires a supported mod version.", group, decision.detail());
+                } else {
+                    LOGGER.info("Nitro: {} fix skipped ({}). Set strictVersions=false in config/nitro.properties "
+                        + "to allow untested versions.", group, decision.detail());
+                }
+            }
             case ACTIVE_UNTESTED -> LOGGER.info("Nitro: {} fix applied to an untested version ({}). "
                 + "The class still has everything the fix needs.", group, decision.detail());
             default -> LOGGER.debug("Nitro: {} fix {} {}", group, decision.state().label, decision.detail());

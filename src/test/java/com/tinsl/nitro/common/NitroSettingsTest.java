@@ -99,10 +99,20 @@ class NitroSettingsTest {
     }
 
     @Test
-    void anUntouchedOldDefaultIsUpgradedButAChosenValueIsKept(@TempDir Path gameDir) throws IOException {
+    void anUntouchedOldDefaultIsUpgraded(@TempDir Path gameDir) throws IOException {
         Path file = write(gameDir, "jeiVersions=[19.53,19.54)\n");
         assertEquals(NitroSettings.DEFAULT_JEI_VERSIONS, NitroSettings.load(gameDir).jeiVersions);
         assertTrue(Files.readString(file).contains("jeiVersions=" + NitroSettings.DEFAULT_JEI_VERSIONS), "written back");
+    }
+
+    @Test
+    void upgradesThe130JeiRangeOnExistingInstalls(@TempDir Path gameDir) throws IOException {
+        Path file = write(gameDir, "asyncJei=false\njeiVersions=[19.53,19.58)\n");
+        NitroSettings settings = NitroSettings.load(gameDir);
+
+        assertEquals("[19.53,19.70.0.469]", settings.jeiVersions);
+        assertFalse(settings.asyncJei);
+        assertTrue(Files.readString(file).contains("jeiVersions=[19.53,19.70.0.469]"));
     }
 
     @Test

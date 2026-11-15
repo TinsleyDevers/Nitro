@@ -12,24 +12,10 @@ logoBlur = false
 displayURL = "https://modrinth.com/mod/nitro-performance"
 authors = "ZambieD"
 description = '''
-Faster loading for modpacks with hundreds of mods: shorter startup, quicker
-world join, same game.
+Faster startup, resource reloads, and world loading for large modpacks.
+Works on NeoForge 1.21.1 clients and dedicated servers.
 
-The JDK 21 module resolver takes minutes to sort out a thousand mod jars
-before a single mod class loads; Nitro patches in the JDK 25 algorithm and
-that wait is gone. Mixin, the jar handler and the resource-pack lookups get
-indexes instead of full scans, JEI builds its recipe list off the render
-thread, folder data packs are read once into memory, and a handful of mods
-that scan the whole registry on every world join now scan their own items.
-
-Every fix switches on only when the mod it targets is installed, and every
-one has a switch in config/nitro.properties. On a pack with over 1,000 mod
-jars on Java 25, average time to the main menu went from 3:57 to 1:51
-across two launches per setup. Works on dedicated servers as well.
-
-Nitro loads its startup agent automatically when Java allows dynamic attach.
-The main menu notice can enable automatic attach for the next launch and
-shows the explicit JVM argument for runtimes that require it.
+Settings are in config/nitro.properties.
 '''
 
 [[mixins]]

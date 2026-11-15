@@ -181,8 +181,8 @@ public final class NitroSettings {
 
     private static volatile NitroSettings cached;
 
-    /** JEI builds the async startup was checked against, one by one, from 19.53.0.425 to 19.57.0.450. */
-    public static final String DEFAULT_JEI_VERSIONS = "[19.53,19.58)";
+    /** Default version range for the async JEI startup. Keep the upper bound at the last checked build. */
+    public static final String DEFAULT_JEI_VERSIONS = "[19.53,19.70.0.469]";
 
     /**
      * Defaults an earlier Nitro wrote into the config file and later replaced. A file that still holds
@@ -190,7 +190,7 @@ public final class NitroSettings {
      * player chose is left alone.
      */
     private static final Map<String, List<String>> RETIRED_DEFAULTS = Map.of(
-        "jeiVersions", List.of("[19.53,19.54)"));
+        "jeiVersions", List.of("[19.53,19.54)", "[19.53,19.58)"));
 
     public static NitroSettings load(Path gameDir) {
         NitroSettings s = cached;
@@ -320,9 +320,8 @@ public final class NitroSettings {
         new String[] {"jeiVersions", DEFAULT_JEI_VERSIONS, """
             # JEI version range the asynchronous startup applies to, as a maven range. The async startup re-implements
             # JEI's own start method, so it is tied to JEI's internals rather than to its public API; the default covers
-            # every build from 19.53.0.425 to 19.57.0.450, each checked. Widen it at your own risk: Nitro checks JEI's
-            # layout before taking the startup over and leaves JEI alone when it does not fit, so the worst case is
-            # the freeze you would have had anyway."""}
+            # JEI 19.53 through 19.70.0.469. Nitro also checks JEI's layout before taking the startup over.
+            # Widening the range opts into versions whose startup behavior may have changed."""}
     );
 
     private static void upgradeRetiredDefaults(Path file, Properties p) throws IOException {
