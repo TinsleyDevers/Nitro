@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.4.0
+
+- Add a Mods screen configuration page with restart-aware controls, actual startup-agent status,
+  and a copyable local report.
+- Measure menu, world input, JEI readiness, and dedicated server startup separately.
+- Show progress while Nitro initializes JEI in the background and time recipe registration separately
+  from runtime setup.
+- Add opt-in reload listener and model-event timing, frame intervals, GC pauses, and post-GC heap usage.
+- Keep reload timing compatible with Fabric Resource Loader on NeoForge and preserve world-entry
+  timing when Minecraft resets its empty client connection before joining.
+- Release temporary model indexes after the reload, avoid copying millions of model entries for
+  Puzzles Lib, and skip directory probes when Nitro's flat file index can answer an exact lookup.
+- Keep the published JEI runtime usable if the recipe-sync warning check fails, and preserve
+  standard JEI startup when a queued restart needs to fall back.
+- Add a dedicated-server smoke-test matrix and a client release checklist with log validation.
+- Break down world entry into login callbacks, recipe sync, and the first terrain pass. Split
+  JEI search timing into tooltip work and Lucene refresh when that backend is present.
+- Skip models with confirmed empty metadata in Snow! Real Magic 12.2.5 while preserving
+  resource-pack overrides. Add opt-in reuse of normalized JEI search text.
+- Add a local Flight Recorder report and paired launch benchmark summaries.
+
+## 1.3.3
+
+- Clean up two protruding pixel steps in the Nitro logo for sharper rendering at small sizes.
+
 ## 1.3.2
 
 - Use the refined pixel-art bolt in the Minecraft mod list, project icon, README, and gallery artwork.

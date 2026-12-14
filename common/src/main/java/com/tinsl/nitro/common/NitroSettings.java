@@ -3,6 +3,9 @@ package com.tinsl.nitro.common;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.StringReader;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +51,8 @@ public final class NitroSettings {
     public final boolean asyncWaterMedia;
     /** Log a summary of startup / world-load phase timings. */
     public final boolean startupReport;
+    public final boolean detailedDiagnostics;
+    public final boolean jeiSearchReuse;
     /** Decode recipe JSON in parallel during data pack load. */
     public final boolean parallelRecipes;
     /** Answer resource-pack misses from an in-memory file index instead of probing the file system. */
@@ -102,6 +107,8 @@ public final class NitroSettings {
         this.asyncJeiPriority = clamp(integer(p, "asyncJeiPriority", 3), 1, 10);
         this.asyncWaterMedia = bool(p, "asyncWaterMedia", true);
         this.startupReport = bool(p, "startupReport", true);
+        this.detailedDiagnostics = bool(p, "detailedDiagnostics", false);
+        this.jeiSearchReuse = bool(p, "experimentalJeiSearchReuse", false);
         this.parallelRecipes = bool(p, "parallelRecipes", false);
         this.resourceIndex = bool(p, "resourceIndex", true);
         this.modelVisibilityBuiltin = bool(p, "modelVisibilityBuiltin", true);
@@ -301,6 +308,13 @@ public final class NitroSettings {
         new String[] {"startupReport", "true", """
             # Print a phase timing summary (main menu, world load, JEI) to the log, plus one table at the end of
             # loading that lists every Nitro fix and whether it is active, with the reason when it is not."""},
+        new String[] {"experimentalJeiSearchReuse", "false", """
+            Reuse a bounded set of normalized text during background JEI startup. Tooltip providers
+            and the index still run against the current world. Experimental until benchmarked."""},
+        new String[] {"detailedDiagnostics", "false", """
+            # Measure resource reload listeners and playable frame intervals. On clients, collect GC
+            # pauses and post-GC heap usage using a small local Java Flight Recorder stream when available.
+            # Off by default to keep instrumentation out of normal launches. Restart after changing it."""},
         new String[] {"strictVersions", "false", """
             # Every fix that patches another mod is checked twice: the target class must still have the fields and
             # methods the fix needs (a mismatch always skips the fix, which is what keeps Nitro from crashing on a
@@ -350,11 +364,82 @@ public final class NitroSettings {
      * The in-memory settings are not reloaded; the change applies from the next launch.
      */
     public static void save(Path gameDir, String key, String value) throws IOException {
+        save(gameDir, Map.of(key, value));
+    }
+
+    /** Save a group of changes in one write. The active launch keeps its original settings. */
+    public static synchronized void save(Path gameDir, Map<String, String> changes) throws IOException {
+        if (changes.isEmpty()) {
+            return;
+        }
         Path file = gameDir.resolve("config").resolve(FILE_NAME);
         if (!Files.isRegularFile(file)) {
             writeDefaults(file);
         }
-        replaceKey(file, key, value);
+        List<String> lines = new ArrayList<>(Files.readAllLines(file, StandardCharsets.ISO_8859_1));
+        Set<String> written = new LinkedHashSet<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            String trimmed = line.stripLeading();
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!")) {
+                continue;
+            }
+            int end = i + 1;
+            while (end < lines.size() && continued(lines.get(end - 1))) {
+                end++;
+            }
+            Properties entry = new Properties();
+            try {
+                entry.load(new StringReader(String.join("\n", lines.subList(i, end))));
+            } catch (IllegalArgumentException malformed) {
+                i = end - 1;
+                continue;
+            }
+            String key = entry.stringPropertyNames().stream().findFirst().orElse(null);
+            if (key != null && changes.containsKey(key)) {
+                lines.subList(i + 1, end).clear();
+                lines.set(i, key + "=" + changes.get(key));
+                written.add(key);
+            } else {
+                i = end - 1;
+            }
+        }
+        changes.forEach((key, value) -> {
+            if (!written.contains(key)) {
+                lines.add(key + "=" + value);
+            }
+        });
+        Path pending = Files.createTempFile(file.getParent(), "nitro-config-", ".tmp");
+        try {
+            Files.write(pending, lines, StandardCharsets.ISO_8859_1);
+            try {
+                Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(pending);
+        }
+    }
+
+    private static boolean continued(String line) {
+        int i = line.length();
+        while (i > 0 && line.charAt(i - 1) == '\\') {
+            i--;
+        }
+        return ((line.length() - i) & 1) != 0;
+    }
+
+    /** Read a fresh copy for the config screen so reopened screens show pending changes. */
+    public static synchronized Properties readSaved(Path gameDir) throws IOException {
+        Properties result = new Properties();
+        Path file = gameDir.resolve("config").resolve(FILE_NAME);
+        if (Files.isRegularFile(file)) {
+            try (InputStream stream = Files.newInputStream(file)) {
+                result.load(stream);
+            }
+        }
+        return result;
     }
 
     private static void replaceKey(Path file, String key, String value) throws IOException {

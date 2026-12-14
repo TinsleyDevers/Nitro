@@ -20,33 +20,41 @@ public final class NamespaceIndex {
     private static final Object LOCK = new Object();
     private static WeakReference<Set<ModelResourceLocation>> indexedSet = new WeakReference<>(null);
     private static int indexedSize = -1;
-    private static Map<String, ModelResourceLocation[]> index;
+    private static Map<String, List<ModelResourceLocation>> index;
 
     private NamespaceIndex() {}
 
     /** Same contents as {@code Sets.filter(universe, loc -> namespaces.contains(loc.id().getNamespace()))}, materialised. */
     public static Set<ModelResourceLocation> subset(Set<ModelResourceLocation> universe, Set<String> namespaces) {
-        Map<String, ModelResourceLocation[]> idx = indexFor(universe);
+        Map<String, List<ModelResourceLocation>> idx = indexFor(universe);
         int total = 0;
         for (String ns : namespaces) {
-            ModelResourceLocation[] arr = idx.get(ns);
-            if (arr != null) {
-                total += arr.length;
+            List<ModelResourceLocation> group = idx.get(ns);
+            if (group != null) {
+                total += group.size();
             }
         }
         Set<ModelResourceLocation> out = new LinkedHashSet<>(Math.max(16, total * 4 / 3 + 1));
         for (String ns : namespaces) {
-            ModelResourceLocation[] arr = idx.get(ns);
-            if (arr != null) {
-                for (ModelResourceLocation l : arr) {
-                    out.add(l);
-                }
+            List<ModelResourceLocation> group = idx.get(ns);
+            if (group != null) {
+                out.addAll(group);
             }
         }
         return out;
     }
 
-    private static Map<String, ModelResourceLocation[]> indexFor(Set<ModelResourceLocation> universe) {
+    public static void release(long generation) {
+        synchronized (LOCK) {
+            if (ReloadGeneration.current() == generation) {
+                indexedSet.clear();
+                indexedSize = -1;
+                index = null;
+            }
+        }
+    }
+
+    private static Map<String, List<ModelResourceLocation>> indexFor(Set<ModelResourceLocation> universe) {
         synchronized (LOCK) {
             if (indexedSet.get() == universe && indexedSize == universe.size()) {
                 return index;
@@ -56,16 +64,12 @@ public final class NamespaceIndex {
             for (ModelResourceLocation l : universe) {
                 groups.computeIfAbsent(l.id().getNamespace(), k -> new ArrayList<>()).add(l);
             }
-            Map<String, ModelResourceLocation[]> built = new HashMap<>(groups.size() * 2);
-            for (Map.Entry<String, List<ModelResourceLocation>> e : groups.entrySet()) {
-                built.put(e.getKey(), e.getValue().toArray(new ModelResourceLocation[0]));
-            }
             indexedSet = new WeakReference<>(universe);
             indexedSize = universe.size();
-            index = built;
+            index = groups;
             Nitro.LOGGER.info("Nitro: indexed {} model locations by namespace ({} namespaces) in {} ms for restricted model-bake handlers",
-                indexedSize, built.size(), (System.nanoTime() - start) / 1_000_000L);
-            return built;
+                indexedSize, groups.size(), (System.nanoTime() - start) / 1_000_000L);
+            return groups;
         }
     }
 }

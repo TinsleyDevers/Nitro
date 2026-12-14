@@ -1,6 +1,7 @@
 package com.tinsl.nitro.mixin.jei;
 
 import com.tinsl.nitro.jei.AsyncJeiStarter;
+import com.tinsl.nitro.diagnostics.NitroDiagnostics;
 import mezz.jei.library.startup.JeiStarter;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,8 +18,13 @@ public abstract class JeiStarterMixin {
         // Only cancel JEI's own start when Nitro has actually taken the job on. It declines when the
         // installed JEI is not shaped the way the re-implementation needs, and then JEI starts
         // normally, exactly as if Nitro were not installed.
-        if (AsyncJeiStarter.start((JeiStarter) (Object) this)) {
-            ci.cancel();
+        try {
+            if (AsyncJeiStarter.start((JeiStarter) (Object) this)) {
+                ci.cancel();
+            }
+        } catch (RuntimeException | Error failure) {
+            NitroDiagnostics.jeiState(NitroDiagnostics.JeiState.FAILED);
+            throw failure;
         }
     }
 

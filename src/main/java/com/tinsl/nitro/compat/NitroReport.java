@@ -5,10 +5,12 @@ import com.tinsl.nitro.common.NitroSettings;
 import com.tinsl.nitro.compat.ModTargets.Decision;
 import com.tinsl.nitro.compat.ModTargets.State;
 import com.tinsl.nitro.resources.PackIndex;
+import com.tinsl.nitro.diagnostics.NitroDiagnostics;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import net.neoforged.neoforgespi.language.IModInfo;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.Set;
  */
 public final class NitroReport {
     private static boolean printed;
+    private static List<String> startupProfile = List.of();
 
     private NitroReport() {}
 
@@ -31,13 +34,24 @@ public final class NitroReport {
             return;
         }
         printed = true;
+        startupProfile = profilerLines();
+        Nitro.LOGGER.info(render(settings, version));
+    }
 
+    public static synchronized String render(NitroSettings settings, String version) {
         List<String> lines = new ArrayList<>();
         lines.add("Nitro " + version + " report");
+        lines.add("  Java " + Runtime.version() + ", max heap " + (Runtime.getRuntime().maxMemory() >> 20) + " MiB");
+        lines.add("  GC: " + String.join(", ", ManagementFactory.getGarbageCollectorMXBeans()
+            .stream().map(collector -> collector.getName()).toList()));
 
         lines.add("  launch");
         lines.add(row("module resolver", resolverState()));
-        lines.add(row("automatic attach", settings.autoAttachAgent ? "enabled" : "off in config"));
+        lines.add(row("startup agent", agentState(settings)));
+        String layerMillis = System.getProperty("nitro.layerPauseMillis");
+        if (layerMillis != null && layerMillis.chars().allMatch(Character::isDigit) && !layerMillis.isEmpty()) {
+            lines.add(row("mod module layer", layerMillis + " ms wall"));
+        }
         String noAgent = "off, agent unavailable";
         lines.add(row("loader patches", agentLoaded()
             ? (settings.loaderPatches ? "active" : "off in config")
@@ -46,7 +60,7 @@ public final class NitroReport {
             : agentLoaded() ? "ON (experimental)" : noAgent));
         String argument = System.getProperty("nitro.agentArgument");
         if (!agentLoaded() && argument != null) {
-            lines.add(row("to turn these on", "add " + argument));
+            lines.add(row("setup", "See Nitro setup notice or startup log for the JVM argument"));
         }
 
         lines.add("  resources");
@@ -79,15 +93,27 @@ public final class NitroReport {
             ? "off in config" : "active for " + String.join(", ", settings.modelVisibility)));
         lines.add(row("spawn guard", settings.spawnFixes ? "active" : "off in config"));
 
-        for (String line : profilerLines()) {
+        NitroDiagnostics.appendTo(lines);
+        for (String line : startupProfile) {
             lines.add("  " + line);
         }
 
-        Nitro.LOGGER.info(String.join(System.lineSeparator(), lines));
+        return String.join(System.lineSeparator(), lines);
     }
 
     private static String row(String name, String state) {
         return String.format("    %-24s %s", name, state);
+    }
+
+    public static String agentState(NitroSettings settings) {
+        if (!agentLoaded()) {
+            return settings.autoAttachAgent ? "Unavailable on this launch" : "Automatic attachment off";
+        }
+        return switch (System.getProperty("nitro.agentMode", "")) {
+            case "automatic" -> "Attached automatically";
+            case "jvm-argument" -> "Loaded by JVM argument";
+            default -> "Loaded";
+        };
     }
 
     private static String resolverState() {

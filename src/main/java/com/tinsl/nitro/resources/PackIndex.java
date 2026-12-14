@@ -133,14 +133,14 @@ public final class PackIndex {
         if (root == null) {
             return Index.UNKNOWN;
         }
-        Contains full = modernfixIndex(pack);
-        if (full == null) {
-            full = walk(root);
+        Contains modernFix = modernfixIndex(pack);
+        if (modernFix != null) {
+            return new Index(root, modernFix);
         }
-        if (full == null) {
-            return Index.UNKNOWN;
-        }
-        return new Index(root, full);
+        // Nitro's flat inventory can answer exactly in one lookup. Directory probes only help
+        // when ModernFix's structured index must otherwise decompose and traverse the path.
+        Contains flat = walk(root);
+        return flat == null ? Index.UNKNOWN : new Index(null, flat);
     }
 
     private static Contains modernfixIndex(PathPackResources pack) {
@@ -289,16 +289,22 @@ public final class PackIndex {
     private static final class Query {
         private final PackType type;
         private final ResourceLocation location;
-        private final String firstPart;
+        private String firstPart;
         private String relative;
         private String[] components;
 
         Query(PackType type, ResourceLocation location) {
             this.type = type;
             this.location = location;
-            String path = location.getPath();
-            int slash = path.indexOf('/');
-            this.firstPart = slash < 0 ? path : path.substring(0, slash);
+        }
+
+        String firstPart() {
+            if (firstPart == null) {
+                String path = location.getPath();
+                int slash = path.indexOf('/');
+                firstPart = slash < 0 ? path : path.substring(0, slash);
+            }
+            return firstPart;
         }
 
         boolean matches(PackType type, ResourceLocation location) {
@@ -339,20 +345,22 @@ public final class PackIndex {
             if (this == UNKNOWN) {
                 return true;
             }
-            String typeDir = type.getDirectory();
-            String namespace = location.getNamespace();
             Query query = query(type, location);
-            var children = type == PackType.CLIENT_RESOURCES ? clientChildren : serverChildren;
-            Set<String> names = children.get(namespace);
-            if (names == null) {
-                names = children.computeIfAbsent(namespace, key -> listChildren(typeDir, key));
-            }
-            boolean possible = names == NONE_UNKNOWN || names.contains(query.firstPart);
-            boolean present = possible && full.contains(query);
+            boolean present = (root == null || directoryMayContain(type, location, query)) && full.contains(query);
             if (!present) {
                 MISSES_SAVED.increment();
             }
             return present;
+        }
+
+        private boolean directoryMayContain(PackType type, ResourceLocation location, Query query) {
+            String namespace = location.getNamespace();
+            var children = type == PackType.CLIENT_RESOURCES ? clientChildren : serverChildren;
+            Set<String> names = children.get(namespace);
+            if (names == null) {
+                names = children.computeIfAbsent(namespace, key -> listChildren(type.getDirectory(), key));
+            }
+            return names == NONE_UNKNOWN || names.contains(query.firstPart());
         }
 
         private static final Set<String> NONE_UNKNOWN = Collections.unmodifiableSet(new HashSet<>());

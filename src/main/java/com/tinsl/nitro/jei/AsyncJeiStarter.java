@@ -3,6 +3,8 @@ package com.tinsl.nitro.jei;
 import com.google.common.collect.ImmutableSetMultimap;
 import com.tinsl.nitro.Nitro;
 import com.tinsl.nitro.common.NitroSettings;
+import com.tinsl.nitro.diagnostics.NitroDiagnostics;
+import com.tinsl.nitro.diagnostics.NitroDiagnostics.JeiState;
 import com.tinsl.nitro.mixin.jei.JeiStarterAccessor;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.helpers.IColorHelper;
@@ -75,6 +77,10 @@ public final class AsyncJeiStarter {
     private static final ThreadLocal<Boolean> BYPASS = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static volatile ExecutorService executor;
     private static volatile Thread workerThread;
+    // Accessed only on the single JEI worker and handed off as a value.
+    private static long searchIndexNanos;
+    private static long tooltipNanos;
+    private static long luceneNanos;
     private static boolean startupPending;
 
     private AsyncJeiStarter() {}
@@ -89,9 +95,24 @@ public final class AsyncJeiStarter {
         return Thread.currentThread() == workerThread;
     }
 
+    public static void recordSearchIndexTime(long nanos) {
+        if (isJeiStartupThread()) {
+            searchIndexNanos += nanos;
+        }
+    }
+
+    public static void recordTooltipTime(long nanos) {
+        tooltipNanos += nanos;
+    }
+
+    public static void recordLuceneTime(long nanos) {
+        luceneNanos += nanos;
+    }
+
     /** Called from the JeiStarter.stop() hook: invalidates any startup still in flight. */
     public static void onStop() {
         GENERATION.incrementAndGet();
+        NitroDiagnostics.resetJei();
     }
 
     /**
@@ -103,7 +124,9 @@ public final class AsyncJeiStarter {
         if (startupPending) {
             int requestedGeneration = GENERATION.get();
             executor().execute(() -> Minecraft.getInstance().execute(() -> {
-                if (requestedGeneration == GENERATION.get()) start(starter);
+                if (requestedGeneration == GENERATION.get()) {
+                    starter.start();
+                }
             }));
             return true;
         }
@@ -137,6 +160,7 @@ public final class AsyncJeiStarter {
         }
 
         final int generation = GENERATION.incrementAndGet();
+        NitroDiagnostics.jeiStarted();
         final StartData data = acc.nitro$getData();
         final List<IModPlugin> plugins = acc.nitro$getPlugins();
         final VanillaPlugin vanillaPlugin = acc.nitro$getVanillaPlugin();
@@ -199,8 +223,10 @@ public final class AsyncJeiStarter {
                 localStops.add(jeiHelpers::onRuntimeStopped);
 
                 ISearchStorageBuilderFactory searchStorageBuilderFactory = PluginLoader.createSearchStorageFactory(plugins);
+                long recipeStart = System.nanoTime();
                 RecipeManager recipeManager = PluginLoader.createRecipeManager(
                     plugins, vanillaPlugin, acc.nitro$getRecipeCategorySortingConfig(), jeiHelpers, ingredientManager);
+                long recipeTime = System.nanoTime() - recipeStart;
                 IStopCallback recipeStop = jei.recipeManagerStop(recipeManager);
                 if (recipeStop != null) {
                     localStops.add(recipeStop);
@@ -218,12 +244,18 @@ public final class AsyncJeiStarter {
                 RuntimeRegistration runtimeRegistration = new RuntimeRegistration(
                     recipeManager, jeiHelpers, editModeConfig, ingredientManager,
                     recipeTransferManager, screenHelper, searchStorageBuilderFactory);
+                searchIndexNanos = 0;
+                tooltipNanos = 0;
+                luceneNanos = 0;
+                long guiStart = System.nanoTime();
                 PluginCaller.callOnPlugins("Registering Runtime (JEI)", jeiPlugins, p -> p.registerRuntime(runtimeRegistration));
+                long guiTime = System.nanoTime() - guiStart;
+                var searchWork = new NitroDiagnostics.JeiSearchWork(searchIndexNanos, tooltipNanos, luceneNanos);
                 timer.stop();
 
                 minecraft.execute(() -> finish(starter, acc, generation, modPlugins, plugins, runtimeRegistration,
                     recipeManager, ingredientManager, jeiHelpers, screenHelper, recipeTransferManager, editModeConfig,
-                    configManager, jei, localStops, totalTime));
+                    configManager, jei, localStops, totalTime, recipeTime, guiTime, searchWork));
             } catch (Throwable t) {
                 // A LinkageError here means the installed JEI is not shaped the way this
                 // re-implementation expects, which the fallback handles like any other failure.
@@ -232,6 +264,9 @@ public final class AsyncJeiStarter {
                     minecraft.execute(() -> {
                         startupPending = false;
                         discard(localStops, "unrecoverable class transformation or JVM error");
+                        if (generation == GENERATION.get()) {
+                            NitroDiagnostics.jeiState(JeiState.FAILED);
+                        }
                         throw (Error) t;
                     });
                     return;
@@ -342,7 +377,8 @@ public final class AsyncJeiStarter {
                                RuntimeRegistration runtimeRegistration, RecipeManager recipeManager,
                                IngredientManager ingredientManager, JeiHelpers jeiHelpers, IScreenHelper screenHelper,
                                IRecipeTransferManager recipeTransferManager, EditModeConfig editModeConfig,
-                               Object configManager, JeiGeneration jei, List<IStopCallback> localStops, LoggedTimer totalTime) {
+                               Object configManager, JeiGeneration jei, List<IStopCallback> localStops, LoggedTimer totalTime,
+                               long recipeTime, long guiTime, NitroDiagnostics.JeiSearchWork searchWork) {
         startupPending = false;
         if (generation != GENERATION.get() || acc.nitro$isRunning()) {
             discard(localStops, "world changed before hand-off");
@@ -360,15 +396,24 @@ public final class AsyncJeiStarter {
                 runtimeRegistration.getIngredientFilter(),
                 configManager);
             PluginCaller.callOnPlugins("Sending Runtime", allPlugins, p -> p.onRuntimeAvailable(jeiRuntime));
-            acc.nitro$getStopCallbacks().addAll(localStops);
             Internal.setRuntime(jeiRuntime);
+            acc.nitro$getStopCallbacks().addAll(localStops);
             acc.nitro$setRunning(true);
-            totalTime.stop();
-            acc.nitro$verifyClientRecipes(Minecraft.getInstance());
-        } catch (Exception t) {
+        } catch (Exception | LinkageError t) {
             Nitro.LOGGER.error("Nitro: JEI runtime hand-off failed, falling back to JEI's normal startup", t);
             fallback(starter, acc, generation, localStops);
+            return;
         }
+
+        // JEI owns the callbacks once the runtime is running. Its recipe sync check only issues
+        // warnings, so a failure there must leave the published runtime available to the player.
+        try {
+            acc.nitro$verifyClientRecipes(Minecraft.getInstance());
+        } catch (RuntimeException | LinkageError t) {
+            Nitro.LOGGER.warn("Nitro: JEI is running, but the recipe sync check failed", t);
+        }
+        totalTime.stop();
+        NitroDiagnostics.jeiReady(recipeTime, guiTime, searchWork);
     }
 
     private static void fallback(JeiStarter starter, JeiStarterAccessor acc, int generation, List<IStopCallback> localStops) {
@@ -377,11 +422,24 @@ public final class AsyncJeiStarter {
         if (generation != GENERATION.get() || acc.nitro$isRunning() || Minecraft.getInstance().level == null) {
             return;
         }
+        NitroDiagnostics.jeiState(JeiState.FALLBACK);
         BYPASS.set(Boolean.TRUE);
         try {
             starter.start();
+            if (generation == GENERATION.get()) {
+                if (acc.nitro$isRunning()) {
+                    NitroDiagnostics.jeiReady(0, 0, NitroDiagnostics.JeiSearchWork.NONE);
+                } else {
+                    NitroDiagnostics.jeiState(JeiState.FAILED);
+                }
+            }
+        } catch (RuntimeException | Error failure) {
+            if (generation == GENERATION.get()) {
+                NitroDiagnostics.jeiState(JeiState.FAILED);
+            }
+            throw failure;
         } finally {
-            BYPASS.set(Boolean.FALSE);
+            BYPASS.remove();
         }
     }
 

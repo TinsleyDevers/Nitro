@@ -67,11 +67,18 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".ReloadTimingMixin") || mixinClassName.endsWith(".ResourceManagerKindMixin")
+            || mixinClassName.endsWith(".ModelEventTimingMixin") || mixinClassName.endsWith(".WorldPacketTimingMixin")) {
+            return settings.detailedDiagnostics;
+        }
         if (mixinClassName.contains(".telemetry.")) {
-            return settings.startupReport;
+            return settings.startupReport || settings.detailedDiagnostics;
         }
         if (mixinClassName.contains(".jei.")) {
-            return jeiActive;
+            if (mixinClassName.endsWith(".JeiSearchTextMixin")) {
+                return jeiActive && settings.jeiSearchReuse;
+            }
+            return jeiActive && (!mixinClassName.endsWith("TimingMixin") || settings.detailedDiagnostics);
         }
         if (mixinClassName.contains(".registry.")) {
             return settings.compatFixes;
@@ -109,6 +116,9 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".puzzles.")) {
             return ModTargets.check("puzzleslib", true).active();
         }
+        if (mixinClassName.contains(".snow.")) {
+            return ModTargets.check("snowrealmagic.modelMetadata", settings.compatFixes).active();
+        }
         if (mixinClassName.contains(".jaopca.")) {
             return ModTargets.check("jaopca", settings.jaopcaRemapFix).active();
         }
@@ -116,8 +126,12 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
             if (mixinClassName.endsWith("AttributeInternerMixin")) {
                 return ModTargets.check("modernfix.attributes", true).active();
             }
-            if (mixinClassName.endsWith("ModelBakeEventHelperCacheMixin") || mixinClassName.endsWith("ModelManagerReloadMixin")) {
-                // ModelManagerReloadMixin targets vanilla but only makes sense with the cache mixin.
+            if (mixinClassName.endsWith("ModelManagerReloadMixin")) {
+                return ModTargets.check("modernfix.modelCache", settings.modelLocationCache).active()
+                    || ModTargets.check("modernfix.visibilityIndex", true).active()
+                    || ModTargets.check("puzzleslib", true).active();
+            }
+            if (mixinClassName.endsWith("ModelBakeEventHelperCacheMixin")) {
                 return ModTargets.check("modernfix.modelCache", settings.modelLocationCache).active();
             }
             if (mixinClassName.endsWith("ModelVariantNamesMixin")) {

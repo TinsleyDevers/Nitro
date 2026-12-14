@@ -106,6 +106,7 @@ final class AgentLoader {
             instrumentation = (Instrumentation) boot.getField("INSTRUMENTATION").get(null);
             String ms = explicit ? System.getProperty("nitro.agentStartMillis", "?")
                 : Long.toString(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            System.setProperty("nitro.agentMode", explicit ? "jvm-argument" : "automatic");
             LOGGER.info("Nitro: agent loaded {} ({} ms)", explicit ? "from the JVM arguments" : "by automatic attach", ms);
             if (Boolean.getBoolean(PROP_PATCHED)) {
                 LOGGER.info("Nitro: patched Java's module resolver with the JDK 25 algorithm");

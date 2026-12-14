@@ -12,7 +12,7 @@ public final class ReloadGeneration {
         return GENERATION.get();
     }
 
-    public static void next() {
-        GENERATION.incrementAndGet();
+    public static long next() {
+        return GENERATION.incrementAndGet();
     }
 }

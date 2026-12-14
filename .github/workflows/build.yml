@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      server_smoke:
+        description: Run dedicated-server smoke tests (confirms acceptance of the Minecraft EULA)
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -13,8 +18,7 @@ jobs:
       - name: Check out Nitro
         uses: actions/checkout@v4
 
-      # ZambieLib is a compile-time dependency resolved from the local maven
-      # repo, so it is built here before the mod is.
+      # ZambieLib is a compile-time dependency resolved from the local maven repo.
       - name: Check out ZambieLib
         uses: actions/checkout@v4
         with:
@@ -48,9 +52,62 @@ jobs:
           JAVA_HOME: ${{ steps.jdk21.outputs.path }}
         run: chmod +x gradlew && ./gradlew build --no-daemon
 
+      - name: Resolve the release artifact
+        id: release
+        run: python -c 'import json; print("jar=" + json.load(open("release.json"))["files"][0]["jar"])' >> "$GITHUB_OUTPUT"
+
       - name: Upload the jar
         uses: actions/upload-artifact@v4
         with:
           name: nitro-jars
-          path: build/libs/*.jar
+          path: ${{ steps.release.outputs.jar }}
           if-no-files-found: error
+
+      - name: Stage ZambieLib for dedicated-server testing
+        if: inputs.server_smoke == true
+        run: |
+          jar=$(find "$HOME/.m2/repository/com/tinsl/zambielib" -name 'zambielib-*+1.21.1-neoforge.jar' -type f | sort -V | tail -1)
+          test -n "$jar"
+          mkdir -p build/smoke-dependency
+          cp "$jar" build/smoke-dependency/zambielib.jar
+
+      - name: Upload the smoke-test dependency
+        if: inputs.server_smoke == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-dependency
+          path: build/smoke-dependency/zambielib.jar
+          if-no-files-found: error
+
+  dedicated-server-smoke:
+    needs: build
+    if: inputs.server_smoke == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [21, 25]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nitro-jars
+          path: build/libs
+      - uses: actions/download-artifact@v4
+        with:
+          name: smoke-dependency
+          path: build/smoke-dependency
+      - name: Check server startup and shutdown
+        run: python tools/smoke.py server build/server-smoke build/smoke-dependency/zambielib.jar --accept-eula
+      - name: Upload server smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-smoke-java-${{ matrix.java }}
+          path: build/server-smoke/smoke.log
+          if-no-files-found: ignore

@@ -1,0 +1,16 @@
+{
+  "screen.nitro.title": "Nitro Settings",
+  "screen.nitro.agent": "Automatic startup agent: %s",
+  "screen.nitro.jei": "Background JEI startup: %s",
+  "screen.nitro.report": "Startup report: %s",
+  "screen.nitro.detail": "Detailed performance diagnostics: %s",
+  "screen.nitro.overridden": "%s (JVM override)",
+  "screen.nitro.restart": "Changes apply after restarting Minecraft.",
+  "screen.nitro.agent_status": "This launch: %s",
+  "screen.nitro.copy": "Copy performance report",
+  "screen.nitro.copied": "Report copied.",
+  "screen.nitro.read_error": "Could not read Nitro's config. See the game log.",
+  "screen.nitro.save_error": "Could not save changes. See the game log.",
+  "screen.nitro.jei_indexing": "JEI is indexing…",
+  "screen.nitro.jei_fallback": "JEI is starting normally…"
+}

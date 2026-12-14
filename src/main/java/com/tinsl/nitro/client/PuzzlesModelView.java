@@ -8,7 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.AbstractSet;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -18,7 +18,7 @@ import java.util.Set;
  * {@code getTopLevelModelLocations} would contain: block-state variants of registered blocks,
  * "inventory" variants of registered items, plus the three fixed entries Puzzles adds itself.
  *
- * The first iteration snapshots the filtered result into a flat array (one pass over the 4-million
+ * The first iteration snapshots the filtered result into a flat list (one pass over the 4-million
  * entry linked hash set, ~0.8 s); the four Puzzles passes then iterate the array, which is an order
  * of magnitude cheaper than walking the hash set each time. Only iteration is used by Puzzles Lib.
  */
@@ -26,7 +26,7 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
     private static final List<ModelResourceLocation> EXTRAS = List.of(
         ModelBakery.MISSING_MODEL_VARIANT, ItemRenderer.TRIDENT_IN_HAND_MODEL, ItemRenderer.SPYGLASS_IN_HAND_MODEL);
     private final Set<ModelResourceLocation> universe;
-    private volatile ModelResourceLocation[] snapshot;
+    private volatile List<ModelResourceLocation> snapshot;
 
     public PuzzlesModelView(Set<ModelResourceLocation> universe) {
         this.universe = universe;
@@ -43,8 +43,8 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
         return BuiltInRegistries.BLOCK.containsKey(loc.id());
     }
 
-    private ModelResourceLocation[] items() {
-        ModelResourceLocation[] s = snapshot;
+    private List<ModelResourceLocation> items() {
+        List<ModelResourceLocation> s = snapshot;
         if (s != null) {
             return s;
         }
@@ -52,7 +52,7 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
             if (snapshot != null) {
                 return snapshot;
             }
-            List<ModelResourceLocation> out = new ArrayList<>(universe.size());
+            List<ModelResourceLocation> out = new ArrayList<>(universe.size() + EXTRAS.size());
             // consecutive entries share their block id object (all states of one block), so the
             // registry lookup happens once per run of equal ids instead of once per state
             ResourceLocation lastId = null;
@@ -78,14 +78,14 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
                     out.add(extra);
                 }
             }
-            snapshot = out.toArray(new ModelResourceLocation[0]);
+            snapshot = Collections.unmodifiableList(out);
             return snapshot;
         }
     }
 
     @Override
     public Iterator<ModelResourceLocation> iterator() {
-        return Arrays.asList(items()).iterator();
+        return items().iterator();
     }
 
     @Override
@@ -95,6 +95,6 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
 
     @Override
     public int size() {
-        return items().length;
+        return items().size();
     }
 }

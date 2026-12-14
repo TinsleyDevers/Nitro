@@ -21,6 +21,20 @@ when the mod it applies to is present, and every fix has a switch in `config/nit
 
 *Gallery backgrounds by Xbox México, cropped and shaded. [Taiga](https://commons.wikimedia.org/wiki/File:Minecraft_-_Taiga.jpg) · [Mountains](https://commons.wikimedia.org/wiki/File:Minecraft_-_1.18_mountains.jpg) · [Nether](https://commons.wikimedia.org/wiki/File:Screenshot_from_the_Minecraft_Nether.png) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).*
 
+## Configuration and diagnostics
+
+Open **Mods → Nitro → Config** to change automatic agent attachment, background JEI startup, and
+diagnostics. Changes apply after a restart. JVM overrides are shown and stay read-only in the screen.
+**Copy performance report** copies the current session's timings and optimization status locally.
+
+**Detailed performance diagnostics** is off by default. Turn it on and restart to see the slowest
+resource reload listeners, model event timings, in-world frame intervals, GC pauses, and heap after
+the latest recorded collection. GC details require Java Flight Recorder in the runtime and can arrive
+after a short delay. Frame metrics cover the most recent playable frames and exclude menus and focus
+changes. Listener work can overlap, so its summed task time differs from reload wall time.
+
+[Release smoke tests and benchmarking](tools/SMOKE-TESTS.md)
+
 ## Java setup
 
 On the Java 25 tab, choose **Set up automatically** or **Set up manually**. Automatic setup
@@ -32,7 +46,7 @@ Minecraft's launcher chooses Java before Nitro loads. With Prism closed, Nitro c
 installed Java 25 for a single profile and save a backup of that profile's settings:
 
 ```text
-java -jar nitro-1.3.2.jar --configure-prism "path to the Prism instance folder"
+java -jar nitro-1.4.0.jar --configure-prism "path to the Prism instance folder"
 ```
 
 Pass the folder containing `instance.cfg` and `mmc-pack.json`. Run the command with Java 21 or
@@ -274,7 +288,8 @@ the CPU go while chunks generate:
 | `experimentalClassCache` | false | experimental: keep transformed class bytes in `.nitro/classcache` and reuse them while mods and configs are unchanged; can mis-patch packs whose mixin plugins track state (see item 6) |
 | `compatFixes` | true | load-order fix for Create Ore Excavation's KubeJS plugin |
 | `pathfindThreads` | 0 | cap Moog's Paths' background path-finding pool (0 = the mod's max(2, cores/4)); suggested 1 on a small dedicated server |
-| `startupReport` | true | log "Nitro report" timing lines and the fix table at the end of loading |
+| `startupReport` | true | log readiness milestones and the fix table |
+| `detailedDiagnostics` | false | time reload listeners and model events, and record playable frame and GC measurements |
 | `strictVersions` | false | only apply a mod-specific fix when that mod's version is one Nitro was tested against, on top of the class check that always runs |
 | `startupProfiler` | true | sample the loading threads and report where launch time went, including time spent waiting on the network |
 | `jeiVersions` | `[19.53,19.70.0.469]` | JEI version range the async startup applies to |

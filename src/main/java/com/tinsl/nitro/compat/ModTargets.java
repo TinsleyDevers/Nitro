@@ -136,6 +136,8 @@ public final class ModTargets {
         TARGETS.put("moreculling", soft("moreculling", "", "[1.0,2.0)", NONE, NONE));
         TARGETS.put("puzzleslib", soft("puzzleslib", "fuzs.puzzleslib.neoforge.impl.client.event.NeoForgeClientEventInvokers",
             "[21.1,21.2)", NONE, List.of("getTopLevelModelLocations")));
+        TARGETS.put("snowrealmagic.modelMetadata", hard("snowrealmagic", "snownee.snow.util.ClientProxy",
+            "[12.2.5+neoforge]", NONE, List.of("lambda$onInitializeClient$5")));
         TARGETS.put("c2me", soft("c2me_fixes_worldgen_threading_issues",
             "com.ishland.c2me.fixes.worldgen.threading_issues.common.CheckedThreadLocalRandom", "[0.3,1.0)",
             NONE, List.of("handleNotOwner")));

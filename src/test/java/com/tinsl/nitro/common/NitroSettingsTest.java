@@ -99,6 +99,23 @@ class NitroSettingsTest {
     }
 
     @Test
+    void savesSeveralOptionsAndKeepsUnrelatedContinuationLines(@TempDir Path gameDir) throws IOException {
+        Path config = write(gameDir, "# a user's comment\n"
+            + "custom=keep\\\n"
+            + "  asyncJei=literal\n"
+            + "autoAttachAgent : true\n"
+            + "asyncJei=true\n");
+
+        NitroSettings.save(gameDir, java.util.Map.of("autoAttachAgent", "false", "asyncJei", "false"));
+
+        var saved = NitroSettings.readSaved(gameDir);
+        assertEquals("false", saved.getProperty("autoAttachAgent"));
+        assertEquals("false", saved.getProperty("asyncJei"));
+        assertEquals("keepasyncJei=literal", saved.getProperty("custom"));
+        assertTrue(Files.readString(config).contains("# a user's comment"));
+    }
+
+    @Test
     void anUntouchedOldDefaultIsUpgraded(@TempDir Path gameDir) throws IOException {
         Path file = write(gameDir, "jeiVersions=[19.53,19.54)\n");
         assertEquals(NitroSettings.DEFAULT_JEI_VERSIONS, NitroSettings.load(gameDir).jeiVersions);
