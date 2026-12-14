@@ -60,6 +60,7 @@ def javaSetupJar = tasks.register('javaSetupJar', Jar) {
     archiveBaseName = 'nitro-java-setup'
     from(sourceSets.main.output) {
         include 'com/tinsl/nitro/launch/JavaSetup.class'
+        include 'com/tinsl/nitro/launch/ProfileSetup.class'
         include 'com/tinsl/nitro/launch/JavaFinder*.class'
     }
     manifest.attributes('Main-Class': 'com.tinsl.nitro.launch.JavaSetup')

@@ -15,6 +15,8 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import com.tinsl.nitro.common.LauncherHint;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -80,8 +82,10 @@ public final class NitroConfigScreen extends Screen {
     protected void init() {
         int width = Math.min(320, this.width - 16);
         int x = (this.width - width) / 2;
-        top = Math.max(4, (height - 214) / 2);
-        int y = top + 48;
+        top = Math.max(4, (height - 228) / 2);
+        addRenderableWidget(Button.builder(Component.literal("Optimize Minecraft"), button ->
+            minecraft.setScreen(new OptimizerScreen(this, settings))).bounds(x, top + 40, width, 20).build());
+        int y = top + 64;
         for (Option option : Option.values()) {
             Button button = addRenderableWidget(Button.builder(label(option), action -> {
                 selected.compute(option, (key, previous) -> !previous);
@@ -90,13 +94,31 @@ public final class NitroConfigScreen extends Screen {
             button.active = !overridden(option);
             y += 22;
         }
-        addRenderableWidget(Button.builder(Component.translatable("screen.nitro.copy"), button -> copyReport())
-            .bounds(x, y + 4, width, 20).build());
         int half = (width - 4) / 2;
+        addRenderableWidget(Button.builder(Component.translatable("screen.nitro.copy"), button -> copyReport())
+            .bounds(x, y + 4, half, 20).build());
+        boolean loaded = Boolean.getBoolean("nitro.agentLoaded");
+        String key = loaded ? "no_argument" : "copy_argument";
+        addRenderableWidget(Button.builder(Component.translatable("screen.nitro." + key), button -> copyArgument())
+            .bounds(x + half + 4, y + 4, width - half - 4, 20).build()).active = !loaded;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> save())
             .bounds(x, y + 28, half, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), button -> onClose())
             .bounds(x + half + 4, y + 28, width - half - 4, 20).build());
+    }
+
+    @Override
+    public void added() {
+        if (initial.equals(selected)) {
+            try {
+                var saved = NitroSettings.readSaved(FMLPaths.GAMEDIR.get());
+                initial.replaceAll((option, value) -> overridden(option) ? value :
+                    Boolean.parseBoolean(saved.getProperty(option.configKey, value.toString())));
+                selected.putAll(initial);
+            } catch (IOException | IllegalArgumentException failure) {
+                status = Component.translatable("screen.nitro.read_error");
+            }
+        }
     }
 
     private boolean overridden(Option option) {
@@ -125,6 +147,20 @@ public final class NitroConfigScreen extends Screen {
         }
     }
 
+    private void copyArgument() {
+        var game = FMLPaths.GAMEDIR.get().toAbsolutePath().normalize();
+        var hint = LauncherHint.detect(game, System.getProperty("sun.java.command"),
+            System.getProperty("minecraft.launcher.brand"));
+        String argument = System.getProperty("nitro.agentArgument");
+        if (!hint.argument(game).equals(argument) || !Files.isRegularFile(hint.agentFile())
+                || !Files.isReadable(hint.agentFile())) {
+            status = Component.translatable("screen.nitro.argument_error");
+            return;
+        }
+        minecraft.keyboardHandler.setClipboard(argument);
+        status = Component.translatable("screen.nitro.argument_copied");
+    }
+
     private void copyReport() {
         List<String> lines = new ArrayList<>();
         lines.add(NitroReport.render(settings, version));
@@ -147,7 +183,7 @@ public final class NitroConfigScreen extends Screen {
         graphics.drawCenteredString(font,
             Component.translatable("screen.nitro.agent_status", NitroReport.agentState(settings)), width / 2, top + 13, 0xd2d2d2);
         graphics.drawCenteredString(font, Component.translatable("screen.nitro.restart"), width / 2, top + 26, 0xb8b8b8);
-        graphics.drawCenteredString(font, status, width / 2, top + 190, 0xffdf82);
+        graphics.drawCenteredString(font, status, width / 2, top + 210, 0xffdf82);
     }
 
     private static void drawJeiStatus(RenderGuiEvent.Post event) {

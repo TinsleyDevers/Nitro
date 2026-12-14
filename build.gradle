@@ -60,6 +60,11 @@ dependencies {
 }
 
 tasks.named('processResources', ProcessResources) {
+    dependsOn ':launcher:javaSetupJar'
+    from(project(':launcher').layout.buildDirectory.file('libs/nitro-java-setup.jar')) {
+        into 'META-INF/nitro/optimizer'
+        rename { 'nitro-java-setup.jar' }
+    }
     inputs.property 'nitroVersion', project.version
     filesMatching('META-INF/neoforge.mods.toml') {
         expand nitroVersion: project.version

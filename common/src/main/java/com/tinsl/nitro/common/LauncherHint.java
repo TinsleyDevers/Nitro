@@ -33,7 +33,7 @@ public record LauncherHint(String launcher, String steps, Path agentFile, boolea
      */
     public String javaSteps() {
         return switch (launcher) {
-            case "Prism Launcher" -> "Right-click the instance, Edit, Settings, Java tab. Tick Java installation, click Auto-detect "
+            case "Portal Launcher", "Prism Launcher" -> "Right-click the instance, Edit, Settings, Java tab. Tick Java installation, click Auto-detect "
                 + "and pick a 25 (Download Java fetches one if none is listed), tick Skip Java compatibility checks (1.21.1 "
                 + "asks for 21, but runs on 25), then close the window and restart the game.";
             case "MultiMC" -> "Right-click the instance, Edit Instance, Settings, Java tab. Tick Java installation, click Auto-detect "
@@ -77,14 +77,20 @@ public record LauncherHint(String launcher, String steps, Path agentFile, boolea
                 "Add it to user_jvm_args.txt (or to the java line in your start script, before -jar) and restart the server.",
                 local, true, false);
         }
-        if (command.startsWith("org.prismlauncher.")) {
-            return new LauncherHint("Prism Launcher",
-                "Right-click the instance, Edit, Settings, then the Java tab: tick Java arguments, paste the line and restart.",
-                local, false, false);
-        }
+        // Before the Prism check: MultiMC instances also have instance.cfg and mmc-pack.json.
         if (command.startsWith("org.multimc.")) {
             return new LauncherHint("MultiMC",
                 "Right-click the instance, Edit Instance, Settings, then the Java tab: tick JVM arguments, paste the line and restart.",
+                local, false, false);
+        }
+        Path instance = gameDirAbs.getParent();
+        boolean portal = brandLower.contains("portallauncher") || brandLower.contains("portal launcher")
+            || command.startsWith("org.portallauncher.") || dir.contains("/portallauncher/");
+        if (portal || command.startsWith("org.prismlauncher.") || brandLower.contains("prismlauncher")
+                || (instance != null && java.nio.file.Files.isRegularFile(instance.resolve("instance.cfg"))
+                    && java.nio.file.Files.isRegularFile(instance.resolve("mmc-pack.json")))) {
+            return new LauncherHint(portal ? "Portal Launcher" : "Prism Launcher",
+                "Right-click the instance, Edit, Settings, then the Java tab: tick Java arguments, paste the line and restart.",
                 local, false, false);
         }
         if (brandLower.contains("atlauncher") || dir.contains("/atlauncher/")) {
@@ -93,17 +99,14 @@ public record LauncherHint(String launcher, String steps, Path agentFile, boolea
                 local, false, false);
         }
         Path parent = gameDirAbs.getParent();
-        if (dir.contains("/curseforge/") && parent != null && parent.getFileName() != null
-            && parent.getFileName().toString().equalsIgnoreCase("Instances") && parent.getParent() != null) {
-            // The CurseForge app has one set of JVM arguments for every profile. Pointing it into this
-            // profile's folder would stop every other profile from starting once this one is deleted,
-            // so the argument points at one shared copy beside the Instances folder instead.
+        if ((dir.contains("/curseforge/") || java.nio.file.Files.isRegularFile(gameDirAbs.resolve("minecraftinstance.json")))
+                && parent != null && parent.getFileName() != null && parent.getFileName().toString().equalsIgnoreCase("Instances")) {
             return new LauncherHint("the CurseForge app",
-                "Click the gear icon at the bottom left, then Minecraft, scroll to Java Settings and paste the line into "
-                    + "Additional Arguments. It applies to every profile; profiles without Nitro simply ignore it.",
-                parent.getParent().resolve(AGENT_FILE), false, true);
+                "Profile Options > Additional Arguments. Append once for this pack only, then restart.",
+                local, false, false);
         }
-        if (dir.contains("modrinth") || brandLower.contains("theseus") || brandLower.contains("modrinth")) {
+        if ((parent != null && parent.endsWith("profiles") && parent.getParent() != null
+                && java.nio.file.Files.isRegularFile(parent.getParent().resolve("app.db"))) || dir.contains("modrinth") || brandLower.contains("theseus") || brandLower.contains("modrinth")) {
             return new LauncherHint("the Modrinth App",
                 "Open the instance, click the settings button, Java and memory, turn on custom Java arguments, "
                     + "paste the line and restart.",

@@ -49,12 +49,14 @@ final class AgentLoader {
         Path stub = gameDir.resolve(".nitro").resolve(STUB_FILE).toAbsolutePath().normalize();
         LauncherHint hint = LauncherHint.detect(gameDir, System.getProperty("sun.java.command", ""),
             System.getProperty("minecraft.launcher.brand"));
+        boolean stubReady = false;
         try {
             writeStub(stub);
             if (hint.shared()) {
                 // One copy every profile of this launcher can point at; see LauncherHint.
                 writeStub(hint.agentFile());
             }
+            stubReady = true;
         } catch (IOException e) {
             LOGGER.warn("Nitro: could not write the agent loader: {}", e.toString());
         }
@@ -67,6 +69,10 @@ final class AgentLoader {
         }
 
         if (!Boolean.getBoolean(PROP_LOADED)) {
+            if (!stubReady) {
+                LOGGER.warn("Nitro: startup agent unavailable. Check write access to {} before manual setup.", hint.agentFile());
+                return null;
+            }
             String argument = hint.argument(gameDir.toAbsolutePath().normalize());
             System.setProperty(PROP_HINT, argument);
             System.setProperty(PROP_LAUNCHER, hint.launcher());
@@ -107,7 +113,8 @@ final class AgentLoader {
             String ms = explicit ? System.getProperty("nitro.agentStartMillis", "?")
                 : Long.toString(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             System.setProperty("nitro.agentMode", explicit ? "jvm-argument" : "automatic");
-            LOGGER.info("Nitro: agent loaded {} ({} ms)", explicit ? "from the JVM arguments" : "by automatic attach", ms);
+            LOGGER.info("Nitro: agent loaded {} ({} ms). No additional JVM argument needed.",
+                explicit ? "from the JVM arguments" : "by automatic attach", ms);
             if (Boolean.getBoolean(PROP_PATCHED)) {
                 LOGGER.info("Nitro: patched Java's module resolver with the JDK 25 algorithm");
             } else if (Runtime.version().feature() >= 24) {
@@ -177,6 +184,9 @@ final class AgentLoader {
             Files.move(tmp, stub, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException inUse) {
             Files.deleteIfExists(tmp);
+            if (!Files.isRegularFile(stub) || !Arrays.equals(Files.readAllBytes(stub), bytes)) {
+                throw inUse;
+            }
         }
     }
 

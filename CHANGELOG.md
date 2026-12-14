@@ -1,35 +1,42 @@
 # Changelog
 
+## 1.5.0 (2026-12-14)
+
+### New
+- Optimize Minecraft: a one-click page in Nitro's settings that shows what it will change before it does anything.
+- Switch to Java 25 automatically on Prism (it's the biggest startup boost).
+- Copy JVM argument button in Nitro's settings.
+
+### Changed
+- The startup popup is now the Optimize page, and it no longer shows on Java 24 or newer.
+- Anything you change can be undone with Restore previous settings.
+
+### Fixed
+- Custom main menus could hide the JVM argument.
+- MultiMC was being detected as Prism.
+
 ## 1.4.0
 
-- Add a Mods screen configuration page with restart-aware controls, actual startup-agent status,
-  and a copyable local report.
-- Measure menu, world input, JEI readiness, and dedicated server startup separately.
-- Show progress while Nitro initializes JEI in the background and time recipe registration separately
-  from runtime setup.
-- Add opt-in reload listener and model-event timing, frame intervals, GC pauses, and post-GC heap usage.
-- Keep reload timing compatible with Fabric Resource Loader on NeoForge and preserve world-entry
-  timing when Minecraft resets its empty client connection before joining.
-- Release temporary model indexes after the reload, avoid copying millions of model entries for
-  Puzzles Lib, and skip directory probes when Nitro's flat file index can answer an exact lookup.
-- Keep the published JEI runtime usable if the recipe-sync warning check fails, and preserve
-  standard JEI startup when a queued restart needs to fall back.
-- Add a dedicated-server smoke-test matrix and a client release checklist with log validation.
-- Break down world entry into login callbacks, recipe sync, and the first terrain pass. Split
-  JEI search timing into tooltip work and Lucene refresh when that backend is present.
-- Skip models with confirmed empty metadata in Snow! Real Magic 12.2.5 while preserving
-  resource-pack overrides. Add opt-in reuse of normalized JEI search text.
-- Add a local Flight Recorder report and paired launch benchmark summaries.
+### New
+- Nitro settings page (Mods > Nitro > Config) with on/off switches and a Copy report button.
+- A small note in the corner while JEI loads in the background.
+- Startup times for the main menu, joining a world, JEI and dedicated servers.
+- Optional detailed performance info: frame times, memory, and what slows down resource reloads.
 
-## 1.3.3
+### Changed
+- Less memory used after resource reloads, especially with Puzzles Lib.
+- Faster resource lookups.
+- Snow! Real Magic loads faster by skipping its empty model files.
+- Faster JEI search (optional).
 
-- Clean up two protruding pixel steps in the Nitro logo for sharper rendering at small sizes.
+### Fixed
+- JEI could break if a recipe check failed during background startup.
+- Joining a world could lose its timing when Minecraft reset the connection.
+- Works with Fabric Resource Loader on NeoForge.
 
-## 1.3.2
+## 1.3.2 + 1.3.3
 
-- Use the refined pixel-art bolt in the Minecraft mod list, project icon, README, and gallery artwork.
-- Shorten the in-game mod description and point players to the configuration file.
-- Includes the JEI compatibility update from 1.3.1.
+- Updated logo.
 
 ## 1.3.1
 

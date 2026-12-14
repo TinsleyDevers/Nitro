@@ -24,13 +24,12 @@ class LauncherHintTest {
     }
 
     @Test
-    void curseForgePointsAtOneSharedCopyBecauseItsArgumentsAreGlobal() {
+    void curseForgeUsesOnlyThisProfile() {
         Path dir = Path.of("C:/Users/me/curseforge/minecraft/Instances/All the Mods 10");
         LauncherHint hint = LauncherHint.detect(dir, CLIENT, "minecraft-launcher");
         assertEquals("the CurseForge app", hint.launcher());
-        assertTrue(hint.shared());
-        assertEquals(Path.of("C:/Users/me/curseforge/minecraft/nitro-agent.jar"), hint.agentFile(),
-            "outside the profile, so deleting one profile cannot stop the others from starting");
+        assertFalse(hint.shared());
+        assertEquals(dir.resolve(".nitro/nitro-agent.jar"), hint.agentFile());
         assertTrue(hint.steps().contains("Additional Arguments"));
     }
 

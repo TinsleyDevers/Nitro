@@ -108,6 +108,10 @@ public final class JavaSetup {
         overrides.put("IgnoreJavaCompatibility", "true");
         overrides.put("JavaPath", java);
 
+        return withSettings(original, overrides);
+    }
+
+    static String withSettings(String original, Map<String, String> overrides) throws IOException {
         String newline = original.contains("\r\n") ? "\r\n" : "\n";
         List<String> lines = new ArrayList<>(List.of(original.split("\\r?\\n", -1)));
         int start = lines.indexOf("[General]");
@@ -127,9 +131,10 @@ public final class JavaSetup {
             }
             String key = line.substring(0, equals);
             String value = overrides.get(key);
-            if (value != null) {
+            if (overrides.containsKey(key)) {
                 missing.remove(key);
-                lines.set(end, key + "=" + value);
+                if (value == null) lines.remove(end--);
+                else lines.set(end, key + "=" + value);
             }
         }
         while (end > start + 1 && lines.get(end - 1).isBlank()) {

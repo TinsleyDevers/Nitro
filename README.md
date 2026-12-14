@@ -25,7 +25,7 @@ when the mod it applies to is present, and every fix has a switch in `config/nit
 
 Open **Mods → Nitro → Config** to change automatic agent attachment, background JEI startup, and
 diagnostics. Changes apply after a restart. JVM overrides are shown and stay read-only in the screen.
-**Copy performance report** copies the current session's timings and optimization status locally.
+**Copy report** copies the current session's timings and optimization status locally.
 
 **Detailed performance diagnostics** is off by default. Turn it on and restart to see the slowest
 resource reload listeners, model event timings, in-world frame intervals, GC pauses, and heap after
@@ -35,18 +35,59 @@ changes. Listener work can overlap, so its summed task time differs from reload 
 
 [Release smoke tests and benchmarking](tools/SMOKE-TESTS.md)
 
+## Do I need a JVM argument?
+
+Usually no. Launch once with Nitro and ZambieLib. Open **Mods → Nitro → Config**
+and check **This launch**. If the agent attached automatically or loaded by JVM
+argument, you're done. Java 21 works. Java 24+ already includes the resolver
+improvement, but Nitro's other agent optimizations can still help.
+
+If attachment is unavailable, choose **Copy JVM argument**. In Prism, right-click
+the instance → **Edit → Settings → Java**, enable **Java arguments**, append the
+copied argument once and restart. Keep your other arguments. If you intentionally
+disabled automatic attachment, adding the argument will still enable the agent.
+
+Custom menu hiding Mods? Search the instance's `logs/latest.log` for
+`Nitro: agent loaded` or `The explicit JVM argument is`. For the latter, copy
+only the argument, including any quotes but excluding the final period.
+If neither appears, check that Nitro and ZambieLib loaded before editing Java settings.
+
+Pack authors should leave absolute paths out of exports. Remove a manual argument
+before moving the instance or deleting the agent file, or Java may fail to start.
+
 ## Java setup
 
-On the Java 25 tab, choose **Set up automatically** or **Set up manually**. Automatic setup
-is available for Prism instances with Java 25 installed. After selecting it, quit Minecraft and
-Prism completely. Nitro then updates the instance, backs up `instance.cfg`, and writes
-`.nitro/java-setup.log` inside the game directory.
+Open **Mods > Nitro > Config > Optimize Minecraft**. The preview compares the current launch with
+the next one. Toggle Java 25, Agent and Fixes on or off before pressing **Apply**; hover over Fixes to
+see the affected keys. Fixes you turned off yourself stay off unless you turn them back on here.
+Cancel leaves everything unchanged.
+Nitro does not download a runtime, guess memory limits, change garbage collectors or edit global settings.
+
+| Launcher | Automatic options | Manual options |
+| --- | --- | --- |
+| Portal and Prism | Use an installed Java 25 on Java 21-23. Append an agent fallback to existing per-instance Java arguments. | If arguments are inherited, copy the argument into Edit > Settings > Java with your existing flags. |
+| CurseForge | Append the agent fallback to a recognized minecraftinstance.json javaArgsOverride field. | Use Profile Options > Additional Arguments for other layouts. Select Java separately. |
+| Modrinth and other launchers | Enable Nitro's own automatic attachment and restore supported Nitro performance defaults. | Use Copy JVM argument or Copy Java 25 path in the instance's Java settings. Nitro leaves shared databases untouched. |
+
+The agent normally attaches automatically. The fallback is offered only when attachment failed.
+A CurseForge override can replace inherited launcher flags. If you use custom global flags, skip
+the automatic argument and copy your desired flags into Profile Options with the fallback.
+Selecting Java 25 on a Prism-format instance disables its Java compatibility check. Keep Java 21
+if another mod requires it. Java 25 is optional and is not guaranteed to be faster for every pack.
+
+For queued profile changes quit both the game and launcher fully, including its tray icon.
+Check `.nitro/optimizer.status` and `.nitro/optimizer.log` before restarting. The helper waits for Minecraft
+to close, however long you play, and then up to 6 hours for the launcher. After restarting, check the actual
+runtime and agent state. **Restore previous settings** reverts Nitro's changes and preserves unrelated
+edits. If startup fails, close the launcher and recover the changed fields from
+`.nitro/instance.cfg.before` or `.nitro/minecraftinstance.json.before`. Do not distribute the
+`.nitro` directory or absolute agent paths with a pack.
 
 Minecraft's launcher chooses Java before Nitro loads. With Prism closed, Nitro can select an
 installed Java 25 for a single profile and save a backup of that profile's settings:
 
 ```text
-java -jar nitro-1.4.0.jar --configure-prism "path to the Prism instance folder"
+java -jar nitro-1.5.0.jar --configure-prism "path to the Prism instance folder"
 ```
 
 Pass the folder containing `instance.cfg` and `mmc-pack.json`. Run the command with Java 21 or
@@ -57,11 +98,11 @@ installation. The Modrinth App and CurseForge expose Java selection in their lau
 
 Nitro loads its bundled agent automatically when the runtime allows dynamic attach. A
 short-lived helper uses the same Java installation and attaches to the game that started it.
-The agent speeds up module resolution on Java 21–23, Mixin processing, and jar lookups. Java 24
+The agent speeds up module resolution on Java 21 to 23, Mixin processing, and jar lookups. Java 24
 and later already have the faster module resolver.
 
 Set `autoAttachAgent=false` in `config/nitro.properties` to turn off automatic attach for the
-instance. Nitro's startup notice offers **Enable Nitro agent on next launch**. Clicking it saves
+instance. Nitro's startup notice offers **Optimize automatically**. Clicking it saves
 the setting and the next launch uses it. `agentNotice=false` hides the notice.
 
 If Java blocks dynamic attach or the runtime lacks the Attach API, Minecraft continues loading.
