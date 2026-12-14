@@ -15,17 +15,17 @@ import java.util.concurrent.CompletionException;
 
 /** Previews what Nitro can change for this instance and applies the parts the player leaves on. */
 final class OptimizerScreen extends Screen {
-    // Same block as Nitro Settings: a 320 wide column centred on the screen, title and two lines of text on top.
+    // Laid out like Nitro Settings: a 320 wide column centred on the screen with the title on top.
     private static final int WIDTH = 320;
-    private static final int HEIGHT = 196;
+    private static final int HEIGHT = 168;
+    private static final int GRAY = 0xa0a0a0;
 
     private final Screen parent;
     private final NitroSettings settings;
     private Optimization plan;
-    private boolean java, agent, tune, done, started;
+    private boolean java, agent, tune, custom, done, started;
     private Component message = Component.translatable("screen.nitro.optimize.checking");
     private int top, left, panel;
-    
 
     OptimizerScreen(Screen parent, NitroSettings settings) {
         super(Component.translatable("screen.nitro.optimize.title"));
@@ -44,44 +44,57 @@ final class OptimizerScreen extends Screen {
         }
         int half = (panel - 4) / 2;
         if (plan == null || done) {
-            button(Component.translatable("gui.done"), 0, 40, panel, this::onClose);
+            button(Component.translatable("gui.done"), 0, 124, panel, this::onClose);
             return;
         }
 
-        toggle("java", java, javaAvailable(), 40, javaValue(), javaTip());
-        toggle("agent", agent, agentAvailable(), 62, agentValue(), agentTip());
-        toggle(plan.fixes.isEmpty() ? "fixes" : "fixes_off", tune, !plan.fixes.isEmpty(), 84, plan.fixes.isEmpty()
-                ? Component.translatable("screen.nitro.optimize.value.all_on") : null,
-            plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.fixes.none")
-                : Component.translatable("screen.nitro.optimize.fixes.tip", String.join(", ", plan.fixes.keySet())));
+        if (custom) {
+            int third = (panel - 8) / 3;
+            toggle("java", java, javaAvailable(), 0, third, javaValue(), javaTip());
+            toggle("agent", agent, agentAvailable(), third + 4, third, agentValue(), agentTip());
+            toggle("fixes", tune, !plan.fixes.isEmpty(), 2 * third + 8, panel - 2 * third - 8,
+                plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.value.all_on") : null,
+                plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.fixes.none")
+                    : Component.translatable("screen.nitro.optimize.fixes.tip", String.join(", ", plan.fixes.keySet())));
+        } else {
+            Button copyArgument = button(Component.translatable("screen.nitro.copy_argument"), 0, 100, half, () -> {
+                minecraft.keyboardHandler.setClipboard(plan.hint.argument(plan.game));
+                message = Component.translatable("screen.nitro.argument_copied");
+            });
+            copyArgument.active = plan.manual;
+            copyArgument.setTooltip(Tooltip.create(Component.literal(plan.hint.steps())));
+            Button copyJava = button(Component.translatable("screen.nitro.optimize.copy_java"), half + 4, 100, panel - half - 4, () -> {
+                minecraft.keyboardHandler.setClipboard(plan.java25);
+                message = Component.translatable("screen.nitro.optimize.java_copied");
+            });
+            copyJava.active = !plan.java25.isEmpty();
+            copyJava.setTooltip(Tooltip.create(plan.java25.isEmpty()
+                ? Component.translatable("screen.nitro.optimize.java.none")
+                : Component.literal(plan.java25 + "\n\n" + plan.hint.javaSteps())));
+        }
 
-        Button copyArgument = button(Component.translatable("screen.nitro.copy_argument"), 0, 110, half, () -> {
-            minecraft.keyboardHandler.setClipboard(plan.hint.argument(plan.game));
-            message = Component.translatable("screen.nitro.argument_copied");
-        });
-        copyArgument.active = plan.manual;
-        copyArgument.setTooltip(Tooltip.create(Component.literal(plan.hint.steps())));
-        Button copyJava = button(Component.translatable("screen.nitro.optimize.copy_java"), half + 4, 110, panel - half - 4, () -> {
-            minecraft.keyboardHandler.setClipboard(plan.java25);
-            message = Component.translatable("screen.nitro.optimize.java_copied");
-        });
-        copyJava.active = !plan.java25.isEmpty();
-        copyJava.setTooltip(Tooltip.create(plan.java25.isEmpty()
-            ? Component.translatable("screen.nitro.optimize.java.none")
-            : Component.literal(plan.java25 + "\n\n" + plan.hint.javaSteps())));
-
-        button(Component.translatable("screen.nitro.optimize.apply"), 0, 134, half, this::apply).active = java || agent || tune;
-        button(Component.translatable("gui.cancel"), half + 4, 134, panel - half - 4, this::onClose);
+        // One click for most players; Customize swaps the copy buttons for the three toggles.
+        int small = 76;
+        button(Component.translatable(custom ? "screen.nitro.optimize.apply" : "screen.nitro.optimize.automatic"),
+            0, 124, panel - 2 * small - 8, this::apply).active = java || agent || tune;
+        button(Component.translatable(custom ? "screen.nitro.optimize.reset" : "screen.nitro.optimize.customize"),
+            panel - 2 * small - 4, 124, small, () -> {
+                custom = !custom;
+                if (!custom) defaults();
+                message = summary();
+                rebuildWidgets();
+            });
+        button(Component.translatable("gui.cancel"), panel - small, 124, small, this::onClose);
 
         boolean canRestore = plan.backup || plan.profileBackup;
         boolean atStartup = parent instanceof TitleScreen;
         if (canRestore && atStartup) {
-            button(Component.translatable("screen.nitro.optimize.restore"), 0, 158, half, this::restore);
-            button(Component.translatable("screen.nitro.optimize.hide"), half + 4, 158, panel - half - 4, this::hide);
+            button(Component.translatable("screen.nitro.optimize.restore"), 0, 148, half, this::restore);
+            button(Component.translatable("screen.nitro.optimize.hide"), half + 4, 148, panel - half - 4, this::hide);
         } else if (canRestore) {
-            button(Component.translatable("screen.nitro.optimize.restore"), 0, 158, panel, this::restore);
+            button(Component.translatable("screen.nitro.optimize.restore"), 0, 148, panel, this::restore);
         } else if (atStartup) {
-            button(Component.translatable("screen.nitro.optimize.hide"), 0, 158, panel, this::hide);
+            button(Component.translatable("screen.nitro.optimize.hide"), 0, 148, panel, this::hide);
         }
     }
 
@@ -195,12 +208,9 @@ final class OptimizerScreen extends Screen {
     }
 
     /** A vanilla style "Name: ON" button; fixed is shown instead of ON or OFF when the choice is not open. */
-    private void toggle(String name, boolean on, boolean enabled, int y, Component fixed, Component tip) {
+    private void toggle(String name, boolean on, boolean enabled, int x, int size, Component fixed, Component tip) {
         Component value = fixed != null ? fixed : Component.translatable(on ? "options.on" : "options.off");
-        Component label = name.equals("fixes_off")
-            ? Component.translatable("screen.nitro.optimize.fixes_off", plan.fixes.size(), value)
-            : Component.translatable("screen.nitro.optimize." + name, value);
-        Button b = button(label, 0, y, panel, () -> {
+        Button b = button(Component.translatable("screen.nitro.optimize." + name, value), x, 100, size, () -> {
             if (name.equals("java")) java = !java;
             else if (name.equals("agent")) agent = !agent;
             else tune = !tune;
@@ -265,8 +275,35 @@ final class OptimizerScreen extends Screen {
         int center = width / 2;
         g.drawCenteredString(font, title, center, top, 0xffffff);
         Component subtitle = plan == null ? Component.translatable("screen.nitro.optimize.subtitle_loading")
-            : Component.translatable("screen.nitro.optimize.subtitle", plan.hint.launcher(), Runtime.version().feature());
+            : Component.translatable("screen.nitro.optimize.launcher", plan.hint.launcher());
         g.drawCenteredString(font, subtitle, center, top + 13, 0xd2d2d2);
-        g.drawCenteredString(font, message, center, top + 26, 0xb8b8b8);
+        if (plan != null) {
+            // A plain text table, like the Statistics screen: gray headings, white where something changes.
+            int now = left + panel * 9 / 20;
+            int next = left + panel * 18 / 25;
+            g.drawString(font, Component.translatable("screen.nitro.optimize.now"), now, top + 30, GRAY);
+            g.drawString(font, Component.translatable("screen.nitro.optimize.after"), next, top + 30, GRAY);
+            int runtime = Runtime.version().feature();
+            row(g, 0, "java", Component.translatable("screen.nitro.optimize.value.java", runtime),
+                Component.translatable("screen.nitro.optimize.value.java", java ? 25 : runtime), now, next);
+            row(g, 1, "agent", onOff(plan.active), agent || plan.active ? onOff(true)
+                : plan.agentWorthwhile ? onOff(false) : Component.translatable("screen.nitro.optimize.value.not_needed"), now, next);
+            Component fixesNow = plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.value.all_on")
+                : Component.translatable("screen.nitro.optimize.value.some_off", plan.fixes.size());
+            row(g, 2, "fixes", fixesNow, tune ? Component.translatable("screen.nitro.optimize.value.all_on") : fixesNow, now, next);
+        }
+        g.drawCenteredString(font, message, center, top + 86, 0xb8b8b8);
+    }
+
+    private static Component onOff(boolean on) {
+        return Component.translatable(on ? "screen.nitro.optimize.value.on" : "screen.nitro.optimize.value.off");
+    }
+
+    private void row(GuiGraphics g, int index, String name, Component now, Component next, int nowX, int nextX) {
+        int y = top + 44 + index * 12;
+        boolean changes = !now.getString().equals(next.getString());
+        g.drawString(font, Component.translatable("screen.nitro.optimize.row." + name), left, y, 0xffffff);
+        g.drawString(font, now, nowX, y, GRAY);
+        g.drawString(font, next, nextX, y, changes ? 0xffffff : GRAY);
     }
 }
