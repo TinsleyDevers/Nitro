@@ -1,41 +1,36 @@
 # Changelog
 
-## 1.5.0 (2026-12-14)
-
+## 1.5.0
+- Uses the new logo in the Minecraft mod list, project icon, README, and gallery artwork.
+- Mod description now points players to the configuration file.
 ### New
-- Optimize Minecraft: a one-click page in Nitro's settings that shows what it will change before it does anything.
-- Switch to Java 25 automatically on Prism (it's the biggest startup boost).
-- Copy JVM argument button in Nitro's settings.
-
+- Optimize Minecraft: a one click button in Nitro's settings.
+- Switch to Java 25 automatically on Prism (it's the biggest startup boost, looking into ways to do this with CurseForge & Modrinth!).
+- Copy JVM argument button in Nitro's settings. (TY Noah in my Discord for pointing out that this wasn't showing!)
 ### Changed
 - The startup popup is now the Optimize page, and it no longer shows on Java 24 or newer.
 - Anything you change can be undone with Restore previous settings.
-
 ### Fixed
 - Custom main menus could hide the JVM argument.
 - MultiMC was being detected as Prism.
 
 ## 1.4.0
-
 ### New
 - Nitro settings page (Mods > Nitro > Config) with on/off switches and a Copy report button.
 - A small note in the corner while JEI loads in the background.
 - Startup times for the main menu, joining a world, JEI and dedicated servers.
 - Optional detailed performance info: frame times, memory, and what slows down resource reloads.
-
 ### Changed
 - Less memory used after resource reloads, especially with Puzzles Lib.
 - Faster resource lookups.
 - Snow! Real Magic loads faster by skipping its empty model files.
 - Faster JEI search (optional).
-
 ### Fixed
 - JEI could break if a recipe check failed during background startup.
 - Joining a world could lose its timing when Minecraft reset the connection.
 - Works with Fabric Resource Loader on NeoForge.
 
 ## 1.3.2 + 1.3.3
-
 - Updated logo.
 
 ## 1.3.1
