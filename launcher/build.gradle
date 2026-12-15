@@ -58,6 +58,8 @@ tasks.named('test') {
  */
 def javaSetupJar = tasks.register('javaSetupJar', Jar) {
     archiveBaseName = 'nitro-java-setup'
+    // Embedded in the release jar, not shipped on its own, so it stays out of build/libs.
+    destinationDirectory = layout.buildDirectory.dir('embedded')
     from(sourceSets.main.output) {
         include 'com/tinsl/nitro/launch/JavaSetup.class'
         include 'com/tinsl/nitro/launch/ProfileSetup.class'

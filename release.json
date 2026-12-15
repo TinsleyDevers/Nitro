@@ -15,7 +15,7 @@
     "files": [
         {
             "target": "1.21.1-neoforge",
-            "jar": "build/libs/nitro-1.4.0.jar",
+            "jar": "build/libs/nitro-*.jar",
             "loaders": [
                 "neoforge"
             ],

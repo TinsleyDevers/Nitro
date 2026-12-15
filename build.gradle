@@ -61,7 +61,7 @@ dependencies {
 
 tasks.named('processResources', ProcessResources) {
     dependsOn ':launcher:javaSetupJar'
-    from(project(':launcher').layout.buildDirectory.file('libs/nitro-java-setup.jar')) {
+    from(project(':launcher').layout.buildDirectory.file('embedded/nitro-java-setup.jar')) {
         into 'META-INF/nitro/optimizer'
         rename { 'nitro-java-setup.jar' }
     }
