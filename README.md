@@ -36,8 +36,8 @@ Measured on a 1017-mod pack:
 
 | | Without Nitro | With Nitro |
 | --- | --- | --- |
-| Launch to world screen | 6:53 | about 2:00 |
-| World join after that | about 3:13 | about 2:30 |
+| Launch to world screen | 6:53 | 1:41 |
+| World join after that | 3:13 | 2:17 |
 
 ![Nitro startup benchmark on a Minecraft modpack with over 1,000 mod jars](images/startup-benchmark.png)
 
