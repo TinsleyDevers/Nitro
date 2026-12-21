@@ -18,7 +18,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TinsleyDevers/Nitro/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/TinsleyDevers/Nitro/total?logo=github&color=f59e0b"></a>
   <a href="https://github.com/TinsleyDevers/Nitro/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/TinsleyDevers/Nitro?label=release&color=f59e0b"></a>
   <img alt="Minecraft 1.21.1" src="https://img.shields.io/badge/Minecraft-1.21.1-f59e0b">
   <img alt="NeoForge 21.1.x" src="https://img.shields.io/badge/NeoForge-21.1.x-f59e0b">
