@@ -1,17 +1,44 @@
-# Nitro
+<p align="center">
+  <img src="icon-512.png" width="128" height="128" alt="Nitro pixel-art lightning bolt with speed trails">
+</p>
 
-<img src="icon-512.png" width="112" height="112" alt="Nitro pixel-art lightning bolt with speed trails">
+<h1 align="center">Nitro</h1>
 
-Faster loading for Minecraft modpacks with hundreds of mods: a NeoForge performance mod that
-cuts startup time and world join time on very high mod counts. Built for NeoForge 21.1.x / Minecraft 1.21.1 and
-measured on a 1017-mod pack: launch to world screen went from 6:53 (original) to about 2:00, and the
-world join after that from about 3:13 to about 2:30. It runs on dedicated servers too.
+<p align="center">
+  <b>Faster loading for Minecraft modpacks with hundreds of mods.</b><br />
+  A NeoForge 1.21.1 performance mod that cuts startup time and world join time on very large packs.
+</p>
 
-[Download on CurseForge](https://www.curseforge.com/minecraft/mc-mods/nitro-performance). Drop the jar into `mods/` next to
-[ZambieLib](https://www.curseforge.com/minecraft/mc-mods/zambielib), which it requires. Everything else is optional at
-runtime (JEI, ModernFix, Puzzles Lib, JAOPCA, MoreCulling, Elysium API): each fix only activates
-when the mod it applies to is present, and every fix has a switch in `config/nitro.properties`.
-(Modrinth coming soon...)
+<p align="center">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/nitro-performance"><b>CurseForge</b></a> ·
+  <a href="https://github.com/TinsleyDevers/Nitro/releases/latest"><b>Download</b></a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://discord.gg/CzyVaqb"><b>Discord</b></a> ·
+  <a href="https://github.com/TinsleyDevers/Nitro/issues">Report a bug</a>
+</p>
+
+<p align="center">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/nitro-performance"><img alt="CurseForge downloads" src="https://img.shields.io/curseforge/dt/1687689?label=CurseForge&logo=curseforge&logoColor=white&color=f59e0b"></a>
+  <a href="https://github.com/TinsleyDevers/Nitro/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/TinsleyDevers/Nitro?label=release&color=f59e0b"></a>
+  <img alt="Minecraft 1.21.1" src="https://img.shields.io/badge/Minecraft-1.21.1-f59e0b">
+  <img alt="NeoForge 21.1.x" src="https://img.shields.io/badge/NeoForge-21.1.x-f59e0b">
+  <img alt="Java 21 or newer" src="https://img.shields.io/badge/Java-21%2B-f59e0b">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/zambielib"><img alt="Requires ZambieLib" src="https://img.shields.io/badge/requires-ZambieLib-f59e0b"></a>
+  <a href="https://discord.gg/CzyVaqb"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20us-5865F2?logo=discord&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-f59e0b"></a>
+</p>
+
+**Nitro** speeds up the parts of loading that get slow once a pack has hundreds of mods: the
+minutes of silence before the first mod loads, resource reloads, and the long freeze after you
+join a world. It's built for NeoForge 21.1.x on Minecraft 1.21.1, it runs on dedicated servers
+too, and it doesn't change how the game looks.
+
+Measured on a 1017-mod pack:
+
+| | Without Nitro | With Nitro |
+| --- | --- | --- |
+| Launch to world screen | 6:53 | about 2:00 |
+| World join after that | about 3:13 | about 2:30 |
 
 ![Nitro startup benchmark on a Minecraft modpack with over 1,000 mod jars](images/startup-benchmark.png)
 
@@ -20,6 +47,31 @@ when the mod it applies to is present, and every fix has a switch in `config/nit
 ![What Nitro speeds up on NeoForge 1.21.1](images/loading-optimizations.png)
 
 *Gallery backgrounds by Xbox México, cropped and shaded. [Taiga](https://commons.wikimedia.org/wiki/File:Minecraft_-_Taiga.jpg) · [Mountains](https://commons.wikimedia.org/wiki/File:Minecraft_-_1.18_mountains.jpg) · [Nether](https://commons.wikimedia.org/wiki/File:Screenshot_from_the_Minecraft_Nether.png) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).*
+
+**Contents:** [Install](#install) ·
+[Configuration](#configuration-and-diagnostics) ·
+[JVM argument](#do-i-need-a-jvm-argument) ·
+[Java setup](#java-setup) ·
+[Startup agent](#nitros-startup-agent) ·
+[Will it work on my pack](#will-it-work-on-my-pack) ·
+[What it fixes](#what-it-fixes-and-why-the-problems-exist) ·
+[Measured](#measured-same-pc-same-launcher-same-1017-mods) ·
+[Config keys](#config) ·
+[Help](#help) ·
+[Building](#building)
+
+## Install
+
+1. Download Nitro from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nitro-performance)
+   or the [latest GitHub release](https://github.com/TinsleyDevers/Nitro/releases/latest).
+2. Put the jar in your instance's `mods/` folder, next to
+   [ZambieLib](https://www.curseforge.com/minecraft/mc-mods/zambielib), which Nitro needs.
+3. Start the game. Nitro's startup agent attaches on its own in most setups; if it can't,
+   [Do I need a JVM argument?](#do-i-need-a-jvm-argument) walks you through it.
+
+Everything else is optional at runtime (JEI, ModernFix, Puzzles Lib, JAOPCA, MoreCulling,
+Elysium API): each fix only activates when the mod it applies to is present, and every fix has
+a switch in `config/nitro.properties`. A Modrinth release is coming soon.
 
 ## Configuration and diagnostics
 
@@ -363,6 +415,13 @@ can be checked before the game is started rather than one crash at a time. `tool
 other half: it finds ordinary calls between mods that no longer resolve, and can try a jar swap on
 paper (`--without`, `--with`) before you make it.
 
+## Help
+
+Questions, or want to share your pack's numbers? Join [ZambieD's Discord](https://discord.gg/CzyVaqb).
+Found a bug or a fix that misbehaves on your pack? Open a
+[GitHub issue](https://github.com/TinsleyDevers/Nitro/issues) and paste the output of **Copy report**
+from **Mods → Nitro → Config**, plus your `logs/latest.log` if the game didn't start.
+
 ## Building
 
 Requires JDK 21 (a toolchain is auto-detected/provisioned) and ZambieLib in the local maven repo
@@ -379,7 +438,7 @@ it embeds.
 
 ## License
 
-[MIT](LICENSE)
+Nitro is released under the [MIT License](LICENSE).
 
 ## Layout
 
