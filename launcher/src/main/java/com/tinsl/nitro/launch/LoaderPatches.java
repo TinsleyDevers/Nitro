@@ -1,11 +1,13 @@
 package com.tinsl.nitro.launch;
 
+import nitro.agent.boot.FastExports;
 import nitro.agent.boot.NitroHooks;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -14,11 +16,13 @@ import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Patches for the mod-loading toolchain itself (not the game, not mods), applied with the agent's
@@ -48,11 +52,229 @@ final class LoaderPatches {
     private static final String SJH_MCL = "cpw/mods/cl/ModuleClassLoader";
     private static final String CLASS_TRANSFORMER = "cpw/mods/modlauncher/ClassTransformer";
     private static final String AUDIT_TRAIL = "cpw/mods/modlauncher/TransformerAuditTrail";
+    private static final String MIXIN_PLUGIN = "org/spongepowered/asm/launch/MixinLaunchPluginLegacy";
+    private static final String CLASS_NODE = "org/objectweb/asm/tree/ClassNode";
+    private static final String CONNECTOR_MODS = "org/sinytra/connector/locator/FabricModsDiscoverer";
+    private static final String RESOLVER = "java/lang/module/Resolver";
     private static final String HOOKS = "nitro/agent/boot/NitroHooks";
+
+    private static final String JAR_CONTENTS = "cpw/mods/jarhandling/JarContents";
 
     private LoaderPatches() {}
 
-    static void apply(Instrumentation inst, java.nio.file.Path gameDir, boolean classCache) {
+    /** @return whether FML will be given the jars that are being opened. */
+    static boolean useOpenedJars(Instrumentation inst, JarPreload jars) {
+        try {
+            Class<?> contents = cpw.mods.jarhandling.JarContents.class;
+            inst.redefineModule(contents.getModule(), Set.of(NitroHooks.class.getModule()), Map.of(), Map.of(), Set.of(), Map.of());
+            if (!retransform(inst, contents, JAR_CONTENTS, LoaderPatches::patchJarContents)) {
+                LOGGER.info("Nitro: JarContents.of(Collection) not found; mod jars are opened one at a time");
+                return false;
+            }
+            NitroHooks.JAR_OPENER = new NitroHooks.JarOpener() {
+                @Override
+                public Object open(Collection<?> paths) {
+                    return jars.open(paths);
+                }
+
+                @Override
+                public boolean isNoFabricMod(Object jar) {
+                    return jars.isNoFabricMod(jar);
+                }
+            };
+            patchConnector(inst);
+            return true;
+        } catch (Throwable t) {
+            LOGGER.warn("Nitro: could not open mod jars early (harmless, startup just stays slower)", t);
+            return false;
+        }
+    }
+
+    /** Sinytra Connector goes through all jars again to find Fabric mods. Only the ones that may be need a look. */
+    private static void patchConnector(Instrumentation inst) {
+        Optional<Module> connector = findModuleWithPackage(LoaderPatches.class.getModule(), "org.sinytra.connector.locator");
+        if (connector.isEmpty()) {
+            return;
+        }
+        try {
+            Module module = connector.get();
+            inst.redefineModule(module, Set.of(NitroHooks.class.getModule()), Map.of(), Map.of(), Set.of(), Map.of());
+            Class<?> discoverer = Class.forName(CONNECTOR_MODS.replace('/', '.'), false, module.getClassLoader());
+            if (retransform(inst, discoverer, CONNECTOR_MODS, LoaderPatches::patchFabricCheck)) {
+                LOGGER.info("Nitro: patched Connector's search for Fabric mods to skip jars that were looked at already");
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Nitro: could not patch Connector's search for Fabric mods", t);
+        }
+    }
+
+    private static void patchMixinPlugin(Instrumentation inst, java.nio.file.Path gameDir, ClassLoader loader) {
+        try {
+            Class<?> plugin = Class.forName(MIXIN_PLUGIN.replace('/', '.'), false, loader);
+            MixinClassPreload classes = new MixinClassPreload(gameDir, plugin);
+            if (retransform(inst, plugin, MIXIN_PLUGIN, LoaderPatches::patchMixinClassNodes)) {
+                NitroHooks.CLASS_NODES = classes;
+                NitroHooks.MIXIN_SKIPS = true;
+                LOGGER.info("Nitro: patched Mixin to read the classes it needs on several threads, and to leave classes without mixins alone");
+            } else {
+                LOGGER.info("Nitro: this Mixin version reads classes in another way; left alone");
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("Nitro: failed to patch how Mixin reads classes (harmless)", t);
+        }
+    }
+
+    static byte[] patchFabricCheck(byte[] original) {
+        return insert(original, "isFabricModJar", "(Ljava/nio/file/Path;)Z", false, method -> {
+            Label normal = new Label();
+            method.visitVarInsn(Opcodes.ALOAD, 0);
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "isNoFabricMod", "(Ljava/lang/Object;)Z", false);
+            method.visitJumpInsn(Opcodes.IFEQ, normal);
+            method.visitInsn(Opcodes.ICONST_0);
+            method.visitInsn(Opcodes.IRETURN);
+            method.visitLabel(normal);
+            method.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        });
+    }
+
+    /** Lets Mixin have classes that were read ahead of time, see {@link MixinClassPreload}. */
+    static byte[] patchMixinClassNodes(byte[] original) {
+        byte[] reading = insert(original, "getClassNode", "(Ljava/lang/String;ZI)L" + CLASS_NODE + ";", false, method -> {
+            Label normal = new Label();
+            method.visitVarInsn(Opcodes.ILOAD, 2);
+            method.visitJumpInsn(Opcodes.IFEQ, normal);
+            method.visitVarInsn(Opcodes.ALOAD, 0);
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitVarInsn(Opcodes.ILOAD, 3);
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "classNode", "(Ljava/lang/Object;Ljava/lang/String;I)Ljava/lang/Object;", false);
+            method.visitTypeInsn(Opcodes.CHECKCAST, CLASS_NODE);
+            method.visitInsn(Opcodes.DUP);
+            Label missing = new Label();
+            method.visitJumpInsn(Opcodes.IFNULL, missing);
+            method.visitInsn(Opcodes.ARETURN);
+            method.visitLabel(missing);
+            method.visitFrame(Opcodes.F_SAME1, 0, null, 1, new Object[] {CLASS_NODE});
+            method.visitInsn(Opcodes.POP);
+            method.visitLabel(normal);
+            method.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        });
+        if (reading == null) {
+            return null;
+        }
+        byte[] skipping = insert(reading, "handlesClass", "(Lorg/objectweb/asm/Type;ZLjava/lang/String;)Ljava/util/EnumSet;", false, method -> {
+            Label normal = new Label();
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "org/objectweb/asm/Type", "getClassName", "()Ljava/lang/String;", false);
+            method.visitVarInsn(Opcodes.ILOAD, 2);
+            method.visitVarInsn(Opcodes.ALOAD, 3);
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "withoutMixins", "(Ljava/lang/String;ZLjava/lang/String;)Z", false);
+            method.visitJumpInsn(Opcodes.IFEQ, normal);
+            method.visitLdcInsn(Type.getObjectType("cpw/mods/modlauncher/serviceapi/ILaunchPluginService$Phase"));
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/EnumSet", "noneOf", "(Ljava/lang/Class;)Ljava/util/EnumSet;", false);
+            method.visitInsn(Opcodes.ARETURN);
+            method.visitLabel(normal);
+            method.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        });
+        return skipping == null ? null : insert(skipping, "initializeLaunch",
+            "(Lcpw/mods/modlauncher/serviceapi/ILaunchPluginService$ITransformerLoader;)V", true, method -> {
+                method.visitVarInsn(Opcodes.ALOAD, 0);
+                method.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "mixinBegins", "(Ljava/lang/Object;)V", false);
+            });
+    }
+
+    /** Adds code to the start of one method, or before it returns. */
+    private static byte[] insert(byte[] original, String target, String targetDescriptor, boolean atEnd, Consumer<MethodVisitor> code) {
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        AtomicBoolean found = new AtomicBoolean();
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
+                if (!name.equals(target) || !descriptor.equals(targetDescriptor)) {
+                    return method;
+                }
+                found.set(true);
+                return new MethodVisitor(Opcodes.ASM9, method) {
+                    @Override
+                    public void visitCode() {
+                        super.visitCode();
+                        if (!atEnd) {
+                            code.accept(mv);
+                        }
+                    }
+
+                    @Override
+                    public void visitInsn(int opcode) {
+                        if (atEnd && opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
+                            code.accept(mv);
+                        }
+                        super.visitInsn(opcode);
+                    }
+                };
+            }
+        }, 0);
+        return found.get() ? writer.toByteArray() : null;
+    }
+
+    /**
+     * Java 24 fixed the slow half of the module resolver, not the check that comes after it (see
+     * {@link FastExports}). The agent patches older versions with the ASM inside the JDK, which newer ones
+     * no longer have.
+     */
+    static void patchExportCheck(Instrumentation inst) {
+        try {
+            Module boot = FastExports.class.getModule();
+            inst.redefineModule(Object.class.getModule(), Set.of(boot), Map.of(), Map.of("java.lang.module", Set.of(boot)), Set.of(), Map.of());
+            FastExports.selfTest();
+            Class<?> resolver = Class.forName("java.lang.module.Resolver", false, null);
+            if (retransform(inst, resolver, RESOLVER, LoaderPatches::patchResolver)) {
+                LOGGER.info("Nitro: patched Java's check for packages that two modules export");
+            } else {
+                LOGGER.info("Nitro: Java's check for packages that two modules export looks different here; left alone");
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("Nitro: could not patch Java's module resolver (harmless, startup just stays slower)", t);
+        }
+    }
+
+    static byte[] patchResolver(byte[] original) {
+        // The game's ASM may not know this Java's class version yet, but there is nothing new in this class.
+        byte[] readable = original.clone();
+        readable[6] = 0;
+        readable[7] = (byte) Math.min(original[7], Opcodes.V21);
+        ClassReader reader = new ClassReader(readable);
+        ClassWriter writer = new ClassWriter(reader, 0);
+        AtomicBoolean found = new AtomicBoolean();
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
+                if (!name.equals("checkExportSuppliers") || !descriptor.equals("(Ljava/util/Map;)V")) {
+                    return method;
+                }
+                found.set(true);
+                method.visitCode();
+                method.visitVarInsn(Opcodes.ALOAD, 0);
+                method.visitVarInsn(Opcodes.ALOAD, 1);
+                method.visitMethodInsn(Opcodes.INVOKESTATIC, "nitro/agent/boot/FastExports", "checkExportSuppliers",
+                    "(Ljava/lang/Object;Ljava/util/Map;)V", false);
+                method.visitInsn(Opcodes.RETURN);
+                method.visitMaxs(2, 2);
+                method.visitEnd();
+                return null;
+            }
+        }, 0);
+        if (!found.get()) {
+            return null;
+        }
+        byte[] patched = writer.toByteArray();
+        System.arraycopy(original, 4, patched, 4, 4);
+        return patched;
+    }
+
+    static void apply(Instrumentation inst, java.nio.file.Path gameDir, boolean classCache, boolean classPreload) {
+        NitroHooks.PROBLEMS = (what, t) -> LOGGER.warn("Nitro: {} does not work here, the game does it the slow way", what, t);
         Module bootUnnamed = NitroHooks.class.getModule();
         Module self = LoaderPatches.class.getModule();
 
@@ -122,6 +344,9 @@ final class LoaderPatches {
             }
         } catch (Throwable t) {
             LOGGER.warn("Nitro: failed to patch Mixin opcode lookup (harmless)", t);
+        }
+        if (classPreload) {
+            patchMixinPlugin(inst, gameDir, loader);
         }
         try {
             Class<?> configClass = Class.forName("org.spongepowered.asm.mixin.transformer.MixinConfig", false, loader);
@@ -200,6 +425,47 @@ final class LoaderPatches {
             }
         }
         return Optional.empty();
+    }
+
+    // -------------------------------------------------------------------------------------------------
+    // Secure Jar Handler: start of(Collection), which opens the mods, and of(Path), for the jars inside of them, with
+    //     Object opened = NitroHooks.openedJar(paths); if (opened != null) return (JarContents) opened;
+    // -------------------------------------------------------------------------------------------------
+    static byte[] patchJarContents(byte[] original) {
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        AtomicBoolean found = new AtomicBoolean(false);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                MethodVisitor mv = super.visitMethod(access, name, descriptor, signature, exceptions);
+                boolean single = descriptor.equals("(Ljava/nio/file/Path;)L" + JAR_CONTENTS + ";");
+                if (!"of".equals(name) || !single && !descriptor.equals("(Ljava/util/Collection;)L" + JAR_CONTENTS + ";")) {
+                    return mv;
+                }
+                found.compareAndSet(false, !single);
+                return new MethodVisitor(Opcodes.ASM9, mv) {
+                    @Override
+                    public void visitCode() {
+                        super.visitCode();
+                        Label normal = new Label();
+                        super.visitVarInsn(Opcodes.ALOAD, 0);
+                        if (single) {
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/List", "of", "(Ljava/lang/Object;)Ljava/util/List;", true);
+                        }
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "openedJar", "(Ljava/util/Collection;)Ljava/lang/Object;", false);
+                        super.visitInsn(Opcodes.DUP);
+                        super.visitJumpInsn(Opcodes.IFNULL, normal);
+                        super.visitTypeInsn(Opcodes.CHECKCAST, JAR_CONTENTS);
+                        super.visitInsn(Opcodes.ARETURN);
+                        super.visitLabel(normal);
+                        super.visitFrame(Opcodes.F_SAME1, 0, null, 1, new Object[] {"java/lang/Object"});
+                        super.visitInsn(Opcodes.POP);
+                    }
+                };
+            }
+        }, 0);
+        return found.get() ? writer.toByteArray() : null;
     }
 
     // -------------------------------------------------------------------------------------------------

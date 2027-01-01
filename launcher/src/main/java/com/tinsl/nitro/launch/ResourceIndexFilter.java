@@ -34,7 +34,8 @@ import java.util.zip.ZipFile;
  * For each {@code ModuleClassLoader} the index is built once, lazily, on the first lookup that
  * falls outside a known package: every module's jar central directory is read (in parallel) and
  * the set of directories it contains is recorded as 64-bit hashes. A lookup then only visits the
- * modules whose jar has the requested directory. Hash collisions can only add a module to the
+ * modules whose jar has the requested directory. Every jar has a root directory, so what lies there
+ * (mixin configs, refmaps, icons) is recorded by name. Hash collisions can only add a module to the
  * candidate list (an extra probe), never remove one, so the result is always a superset of the
  * modules that hold the resource. A module that cannot be listed is simply probed on every lookup,
  * as before.
@@ -43,6 +44,7 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
     private static final Logger LOGGER = LogManager.getLogger("Nitro");
     private static final int MODULE_BITS = 11;              // up to 2047 modules per loader
     private static final long MODULE_MASK = (1L << MODULE_BITS) - 1;
+    private static final String ROOT = "/";                 // no directory in a jar starts with it
 
     private final Map<Object, Index> indexes = new IdentityHashMap<>();
     private static Method getBasePaths; // UnionFileSystem#getBasePaths (package-private, opened via Instrumentation)
@@ -69,7 +71,7 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
      * so those are searched in every jar exactly as without Nitro.
      */
     static boolean plainRelative(String name) {
-        return !name.startsWith("/") && !name.startsWith("./") && !name.contains("//") && !name.contains("/./")
+        return !name.isEmpty() && !name.startsWith("/") && !name.startsWith("./") && !name.contains("//") && !name.contains("/./")
             && !name.contains("..") && name.indexOf('\\') < 0;
     }
 
@@ -87,10 +89,10 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
         }
 
         Collection<?> candidates(String name) {
-            // directory part of the resource name; "" for root entries
+            // directory part of the resource name; the name itself for root entries
             int end = name.endsWith("/") ? name.length() - 1 : name.length();
             int slash = name.lastIndexOf('/', end - 1);
-            String dir = slash < 0 ? "" : name.substring(0, slash);
+            String dir = slash < 0 ? ROOT + name.substring(0, end) : name.substring(0, slash);
             long prefix = hash(dir) & ~MODULE_MASK;
             int i = Arrays.binarySearch(keys, prefix);
             if (i < 0) {
@@ -161,7 +163,6 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
                 stage = "path of " + uri;
                 Path root = Path.of(uri);
                 Set<String> dirs = new HashSet<>(256);
-                dirs.add("");
                 stage = "base paths of " + uri;
                 List<Path> bases = basePaths(root);
                 if (bases != null) {
@@ -199,7 +200,7 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
         private static List<Path> basePaths(Path root) {
             FileSystem fs = root.getFileSystem();
             if (!(fs instanceof UnionFileSystem ufs)) {
-                return null;
+                return fs == FileSystems.getDefault() ? List.of(root) : null;
             }
             try {
                 Method m = getBasePaths;
@@ -238,6 +239,8 @@ final class ResourceIndexFilter implements NitroHooks.ResourceFilter {
 
         /** Adds every directory prefix of an entry name (and, for multi-release entries, the un-versioned prefixes). */
         private static void addParents(String entry, Set<String> dirs) {
+            int top = entry.indexOf('/');
+            dirs.add(ROOT + (top < 0 ? entry : entry.substring(0, top)));
             int end = entry.endsWith("/") ? entry.length() - 1 : entry.lastIndexOf('/');
             for (int i = end; i > 0; i = entry.lastIndexOf('/', i - 1)) {
                 if (!dirs.add(entry.substring(0, i))) {

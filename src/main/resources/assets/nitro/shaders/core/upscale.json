@@ -1,0 +1,10 @@
+{
+  "vertex": "minecraft:blit_screen",
+  "fragment": "nitro:upscale",
+  "samplers": [
+    { "name": "DiffuseSampler" }
+  ],
+  "uniforms": [
+    { "name": "InSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] }
+  ]
+}

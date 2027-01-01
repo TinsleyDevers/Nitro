@@ -26,6 +26,9 @@ public final class NamespaceIndex {
 
     /** Same contents as {@code Sets.filter(universe, loc -> namespaces.contains(loc.id().getNamespace()))}, materialised. */
     public static Set<ModelResourceLocation> subset(Set<ModelResourceLocation> universe, Set<String> namespaces) {
+        if (universe instanceof ModelLocations models) {
+            return models.of(namespaces);
+        }
         Map<String, List<ModelResourceLocation>> idx = indexFor(universe);
         int total = 0;
         for (String ns : namespaces) {

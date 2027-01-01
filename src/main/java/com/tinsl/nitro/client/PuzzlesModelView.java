@@ -1,5 +1,6 @@
 package com.tinsl.nitro.client;
 
+import com.google.common.collect.Iterators;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelResourceLocation;
@@ -25,6 +26,10 @@ import java.util.Set;
 public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
     private static final List<ModelResourceLocation> EXTRAS = List.of(
         ModelBakery.MISSING_MODEL_VARIANT, ItemRenderer.TRIDENT_IN_HAND_MODEL, ItemRenderer.SPYGLASS_IN_HAND_MODEL);
+    private record Pass(Thread thread, ModelLocations.Groups models) {}
+
+    /** The last pass that was started. */
+    private static volatile Pass pass;
     private final Set<ModelResourceLocation> universe;
     private volatile List<ModelResourceLocation> snapshot;
 
@@ -85,7 +90,47 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
 
     @Override
     public Iterator<ModelResourceLocation> iterator() {
+        if (universe instanceof ModelLocations models) {
+            ModelLocations.Groups registered = models.registered();
+            pass = new Pass(Thread.currentThread(), registered);
+            return Iterators.concat(registered, loose(models).iterator());
+        }
         return items().iterator();
+    }
+
+    /**
+     * Lets the mod that is going through the models skip the other states of the block it was just asked about.
+     * Every pass is for one listener of one mod.
+     */
+    public static void skipRestOf(ResourceLocation block) {
+        Pass running = pass;
+        if (running != null && running.thread == Thread.currentThread()) {
+            running.models.skipRestOf(block);
+        }
+    }
+
+    static void release() {
+        pass = null;
+    }
+
+    /** What is not listed with its block or item already. */
+    private List<ModelResourceLocation> loose(ModelLocations models) {
+        List<ModelResourceLocation> loose = snapshot;
+        if (loose == null) {
+            loose = new ArrayList<>();
+            for (ModelResourceLocation model : models.others()) {
+                if (accept(model)) {
+                    loose.add(model);
+                }
+            }
+            for (ModelResourceLocation extra : EXTRAS) {
+                if (!(accept(extra) && universe.contains(extra))) {
+                    loose.add(extra);
+                }
+            }
+            snapshot = loose;
+        }
+        return loose;
     }
 
     @Override
@@ -95,6 +140,9 @@ public final class PuzzlesModelView extends AbstractSet<ModelResourceLocation> {
 
     @Override
     public int size() {
+        if (universe instanceof ModelLocations models) {
+            return models.registeredSize() + loose(models).size();
+        }
         return items().size();
     }
 }

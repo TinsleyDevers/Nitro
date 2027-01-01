@@ -83,6 +83,20 @@ public final class NitroHooks {
     public interface ConfigIndexer {
         /** @return the configs (in original order) that may match {@code className}; null = unknown. */
         java.util.List<?> configsFor(java.util.List<?> configs, String className, long version);
+
+        /** @return 0 when no mixin can change the class, 1 when one might, 2 when it belongs to a mixin itself, -1 when that is not known yet */
+        int mixinsOf(String className, long version);
+    }
+
+    /** Told once about each part that fails. The game carries on as it does without Nitro, only slower. */
+    public static volatile java.util.function.BiConsumer<String, Throwable> PROBLEMS;
+    private static final java.util.Set<String> FAILED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void failed(String what, Throwable t) {
+        java.util.function.BiConsumer<String, Throwable> problems = PROBLEMS;
+        if (problems != null && FAILED.add(what)) {
+            problems.accept(what, t);
+        }
     }
 
     public static volatile ConfigIndexer CONFIG_INDEXER;
@@ -91,6 +105,49 @@ public final class NitroHooks {
     /** Called by the patched MixinConfig#prepare at return: a config's target set may have changed. */
     public static void mixinConfigsChanged() {
         mixinConfigVersion++;
+    }
+
+    /** See {@link ConfigIndexer#mixinsOf}. 1 as long as the mixins are not known. */
+    public static int mixinsOf(String className) {
+        ConfigIndexer ix = CONFIG_INDEXER;
+        return ix == null || !mixinsKnown ? -1 : ix.mixinsOf(className, mixinConfigVersion);
+    }
+
+    /** Whether Mixin asks {@link #withoutMixins}. If it does not, loading classes early could lock up. */
+    public static volatile boolean MIXIN_SKIPS;
+
+    private static final ThreadLocal<Boolean> AHEAD_OF_TIME = new ThreadLocal<>();
+
+    /** From now on, loading a class on this thread fails where it would otherwise wait for Mixin. */
+    public static void loadAheadOfTime() {
+        AHEAD_OF_TIME.set(Boolean.TRUE);
+    }
+
+    /** Set when Minecraft starts. Before that, mods still add mixins. */
+    private static volatile boolean mixinsKnown;
+
+    /**
+     * Mixin has every class parsed, one at a time, to find out that it has nothing to do with most of them.
+     * This is also what makes it safe to load classes early: whoever loads a class holds that class's lock,
+     * and must not wait for Mixin's while Mixin may be waiting for the class.
+     */
+    public static boolean withoutMixins(String className, boolean missing, String reason) {
+        if (AHEAD_OF_TIME.get() != null) {
+            if (!missing && "classloading".equals(reason) && mixinsOf(className) == 0) {
+                return true;
+            }
+            throw new IllegalStateException(className + " can not be loaded ahead of time");
+        }
+        ClassNodes nodes = CLASS_NODES;
+        if (nodes != null && nodes.readsAhead() && !"mixin".equals(reason)) {
+            // Needs Mixin itself, and the thread that has it may be waiting for this one.
+            throw new IllegalStateException(className + " can not be read ahead of time");
+        }
+        try {
+            return !missing && "classloading".equals(reason) && mixinsOf(className) == 0;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static java.util.List<?> mixinConfigsFor(java.util.List<?> configs, String className) {
@@ -102,6 +159,7 @@ public final class NitroHooks {
             java.util.List<?> r = ix.configsFor(configs, className, mixinConfigVersion);
             return r != null ? r : configs;
         } catch (Throwable t) {
+            failed("looking up mixins", t);
             return configs;
         }
     }
@@ -136,6 +194,7 @@ public final class NitroHooks {
         try {
             return c.lookup(transformer, input, className, reason);
         } catch (Throwable t) {
+            failed("the class cache", t);
             return null;
         }
     }
@@ -191,7 +250,99 @@ public final class NitroHooks {
             Collection<?> c = f.candidates(loader, roots, name);
             return c != null ? c : roots.values();
         } catch (Throwable t) {
+            failed("looking up resources", t);
             return roots.values();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Secure Jar Handler: JarContents.of(Collection), how FML opens every mod jar
+    // ---------------------------------------------------------------------------------------------
+
+    public interface JarOpener {
+        /** @return the opened jar, or null to have it opened the normal way. */
+        Object open(Collection<?> paths);
+
+        /** @return true when the jar is known to be no Fabric mod; false when it is one or nobody has looked */
+        default boolean isNoFabricMod(Object jar) {
+            return false;
+        }
+    }
+
+    public static volatile JarOpener JAR_OPENER;
+
+    public static Object openedJar(Collection<?> paths) {
+        JarOpener opener = JAR_OPENER;
+        try {
+            return opener == null ? null : opener.open(paths);
+        } catch (Throwable t) {
+            failed("opening mod jars early", t);
+            return null;
+        }
+    }
+
+    /** Asked by Connector for every jar, which otherwise opens each of them once more to find out. */
+    public static boolean isNoFabricMod(Object jar) {
+        JarOpener opener = JAR_OPENER;
+        try {
+            return opener != null && opener.isNoFabricMod(jar);
+        } catch (Throwable t) {
+            failed("telling Connector which jars it can skip", t);
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Mixin: MixinLaunchPluginLegacy.getClassNode(String, boolean, int)
+    //
+    // Before the first class of the game can load, Mixin reads every mixin and every class one is
+    // meant for, one after another.
+    // ---------------------------------------------------------------------------------------------
+
+    public interface ClassNodes {
+        /** The game's class loader is ready, and Mixin starts next. */
+        void begin(Object plugin);
+
+        /** @return the parsed class, or null to have Mixin read it as usual */
+        Object take(Object plugin, String name, int flags);
+
+        /** Whether this thread is one of those that read ahead. */
+        boolean readsAhead();
+
+        /** Minecraft is starting, all mixins are known. */
+        void end();
+    }
+
+    public static volatile ClassNodes CLASS_NODES;
+
+    public static void mixinBegins(Object plugin) {
+        ClassNodes nodes = CLASS_NODES;
+        if (nodes != null) {
+            try {
+                nodes.begin(plugin);
+            } catch (Throwable t) {
+                failed("reading classes for Mixin early", t);
+                CLASS_NODES = null;
+            }
+        }
+    }
+
+    public static Object classNode(Object plugin, String name, int flags) {
+        ClassNodes nodes = CLASS_NODES;
+        try {
+            return nodes == null ? null : nodes.take(plugin, name, flags);
+        } catch (Throwable t) {
+            failed("reading classes for Mixin early", t);
+            return null;
+        }
+    }
+
+    public static void mixinsKnown() {
+        mixinsKnown = true;
+        ClassNodes nodes = CLASS_NODES;
+        CLASS_NODES = null;
+        if (nodes != null) {
+            nodes.end();
         }
     }
 }

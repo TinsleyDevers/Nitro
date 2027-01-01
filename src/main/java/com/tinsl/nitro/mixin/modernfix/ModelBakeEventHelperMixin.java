@@ -54,6 +54,7 @@ public abstract class ModelBakeEventHelperMixin {
         return switch (modId) {
             case "createthrusters" -> ModTargets.check("thrusterModels", enabled).active();
             case "industrialforegoing" -> ModTargets.check("industrialModels", enabled).active();
+            case "displaydelight" -> ModTargets.check("displayDelightModels", enabled).active();
             case "trmt" -> ModTargets.check("trmtModels", enabled).active();
             default -> false;
         };

@@ -44,6 +44,24 @@ class NitroSettingsTest {
     }
 
     @Test
+    void readsItsOwnFileBack(@TempDir Path gameDir) throws Exception {
+        NitroSettings.load(gameDir);
+        clearOverridesAndCache();
+        assertTrue(NitroSettings.load(gameDir).unknownKeys.isEmpty(), "every line of a description is a comment");
+    }
+
+    @Test
+    void repairsTheDescriptionThatWasNotAComment(@TempDir Path gameDir) throws IOException {
+        Path file = write(gameDir, "Reuse a bounded set of normalized text during background JEI startup. Tooltip providers\n"
+            + "and the index still run against the current world. Experimental until benchmarked.\n"
+            + "experimentalJeiSearchReuse=true\n");
+        NitroSettings settings = NitroSettings.load(gameDir);
+        assertTrue(settings.unknownKeys.isEmpty());
+        assertTrue(settings.jeiSearchReuse, "the user's value is kept");
+        assertTrue(Files.readString(file).startsWith("# Reuse a bounded set"));
+    }
+
+    @Test
     void appendsKeysAddedByANewerNitroToAnOlderFile(@TempDir Path gameDir) throws IOException {
         write(gameDir, "resolverPatch=false\n");
         NitroSettings settings = NitroSettings.load(gameDir);

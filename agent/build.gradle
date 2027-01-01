@@ -15,7 +15,11 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.named('test') { useJUnitPlatform() }
+tasks.named('test') {
+    useJUnitPlatform()
+    // What the agent opens for itself in the game. The toolchain is Java 21, which the resolver patch is for.
+    jvmArgs '--add-opens', 'java.base/java.lang.module=ALL-UNNAMED', '--add-exports', 'java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
+}
 
 tasks.withType(JavaCompile).configureEach {
     // The resolver patch uses the JDK's internal copy of ASM so the agent has no dependencies at all.

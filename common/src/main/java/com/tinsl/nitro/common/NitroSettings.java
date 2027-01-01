@@ -69,7 +69,7 @@ public final class NitroSettings {
     public final boolean jaopcaRemapFix;
     /** Compute MoreCulling's per-block-state culling shapes on first use instead of for all states at reload. */
     public final boolean lazyCullingShapes;
-    /** World-load fixes for specific mods' server-start / data-pack work (Sable, Hexerei, Farmer's Delight, Relics). */
+    /** World-load fixes for specific mods' server-start / data-pack work (Sable, Hexerei, Farmer's Delight, Relics, Every Compat, ComputerCraft, Composter Compatibilities). */
     public final boolean worldLoadFixes;
     /** Guard against mods querying mob equipment during entity construction (failed spawns + log spam). */
     public final boolean spawnFixes;
@@ -77,6 +77,51 @@ public final class NitroSettings {
     public final boolean directoryPackCache;
     /** Keep a compressed copy of large folder packs on disk and reuse unchanged files from it. */
     public final boolean directoryPackSnapshot;
+    /** Open the mods folder's jars on several threads. */
+    public final boolean parallelJars;
+    /** Load the classes the last launch used on idle cores before the game needs them. */
+    public final boolean classPreload;
+    /** Switch on ModernFix's on-demand models unless the player chose otherwise. */
+    public final boolean lazyModels;
+    /** Bake each blockstate model once, look variant states up directly. */
+    public final boolean fastModels;
+    /** Join voxel shapes a row at a time. */
+    public final boolean fastShapes;
+    /** Skip leaf faces buried two or more leaves deep. */
+    public final boolean leafCulling;
+    /** End frames exactly on time when an FPS limit is set. */
+    public final boolean preciseLimiter;
+    /** FPS while another window has focus; 0 leaves it alone. */
+    public final int backgroundFps;
+    /** Background threads give way to the render thread. */
+    public final boolean workerPriority;
+    /** Open the inventory on the next frame instead of the next tick. */
+    public final boolean instantInventory;
+    /** Draw the HUD a limited number of times per second and reuse it in between. */
+    public final boolean hudCache;
+    /** HUD redraws per second with hudCache. */
+    public final int hudRefreshRate;
+    /** How often a shader pack draws its shadows per second at most; 0 for every frame. */
+    public final int shadowRefreshRate;
+    /** Take screenshots without stopping the game. */
+    public final boolean asyncScreenshots;
+    /** Particles look up light once per tick and skip collisions in empty air. */
+    public final boolean fastParticles;
+    /** Do not draw mobs and block entities behind solid blocks. */
+    public final boolean hiddenEntities;
+    /** Draw the world smaller while the graphics card cannot keep up. */
+    public final boolean dynamicResolution;
+    /** FPS dynamicResolution aims for. */
+    public final int dynamicResolutionFps;
+    /** Smallest world size in percent of the window. */
+    public final int dynamicResolutionMinimum;
+    /** Measure switchable features in the world and turn off the ones that slow this PC down. */
+    public final boolean selfCheck;
+    /** Keep shader packs in translated form on disk. */
+    /** Start with shaders off after a crash while a pack was loading. */
+    public final boolean shaderCrashGuard;
+    /** Mods register dispenser, fire and item property entries one at a time. */
+    public final boolean safeRegistries;
     /** Small load-order / compatibility fixes between specific mods (Create Ore Excavation + KubeJS Create). */
     public final boolean compatFixes;
     /** Experimental: keep transformed class bytes on disk (.nitro/classcache) and reuse them. Off by default; see the config doc. */
@@ -126,6 +171,28 @@ public final class NitroSettings {
         this.spawnFixes = bool(p, "spawnFixes", true);
         this.directoryPackCache = bool(p, "directoryPackCache", true);
         this.directoryPackSnapshot = bool(p, "directoryPackSnapshot", true);
+        this.parallelJars = bool(p, "parallelJars", true);
+        this.classPreload = bool(p, "classPreload", true);
+        this.lazyModels = bool(p, "lazyModels", true);
+        this.fastModels = bool(p, "fastModels", true);
+        this.fastShapes = bool(p, "fastShapes", true);
+        this.leafCulling = bool(p, "leafCulling", true);
+        this.preciseLimiter = bool(p, "preciseLimiter", true);
+        this.backgroundFps = integer(p, "backgroundFps", 30);
+        this.workerPriority = bool(p, "workerPriority", true);
+        this.instantInventory = bool(p, "instantInventory", true);
+        this.hudCache = bool(p, "hudCache", true);
+        this.hudRefreshRate = integer(p, "hudRefreshRate", 60);
+        this.shadowRefreshRate = integer(p, "shadowRefreshRate", 90);
+        this.asyncScreenshots = bool(p, "asyncScreenshots", true);
+        this.fastParticles = bool(p, "fastParticles", true);
+        this.hiddenEntities = bool(p, "hiddenEntities", true);
+        this.dynamicResolution = bool(p, "dynamicResolution", false);
+        this.dynamicResolutionFps = integer(p, "dynamicResolutionFps", 60);
+        this.dynamicResolutionMinimum = integer(p, "dynamicResolutionMinimum", 50);
+        this.selfCheck = bool(p, "selfCheck", true);
+        this.shaderCrashGuard = bool(p, "shaderCrashGuard", true);
+        this.safeRegistries = bool(p, "safeRegistries", true);
         this.compatFixes = bool(p, "compatFixes", true);
         this.classCache = bool(p, "experimentalClassCache", false);
         this.pathfindThreads = integer(p, "pathfindThreads", 0);
@@ -208,6 +275,7 @@ public final class NitroSettings {
         Path file = gameDir.resolve("config").resolve(FILE_NAME);
         try {
             if (Files.isRegularFile(file)) {
+                commentOutNotes(file);
                 try (InputStream in = Files.newInputStream(file)) {
                     p.load(in);
                 }
@@ -278,11 +346,79 @@ public final class NitroSettings {
         new String[] {"lazyCullingShapes", "true", """
             # MoreCulling computes a culling shape for every block state (4+ million) at every resource reload, which
             # loads and bakes most block models on the render thread. Compute them on first use instead (same values)."""},
+        new String[] {"parallelJars", "true", """
+            # Open the jars in the mods folder on several threads instead of one after another. Helps most on the first
+            # launch after a reboot, when every jar still has to come from disk. Part of loaderPatches."""},
+        new String[] {"classPreload", "true", """
+            # Remember which classes a launch uses, and load them on cores that are idle anyway the next time instead of
+            # one by one when the game first needs each. The first launch after changing mods makes a new list. Needs
+            # the agent (loaderPatches)."""},
+        new String[] {"lazyModels", "true", """
+            # Load block and item models when they are first seen instead of all at startup. This is ModernFix's dynamic
+            # resources option, which it leaves off, so it needs ModernFix. A value set in modernfix-mixins.properties
+            # always wins. Set this to false if a mod's blocks or items show up with missing or wrong models."""},
+        new String[] {"fastModels", "true", """
+            # Every state of a block is registered as a model of its own, and Minecraft bakes, resolves and matches each
+            # one from scratch even though most share the same model (4.7 million of them on a 470-mod pack, 100 s on one
+            # thread). Do that work once per distinct model instead. Matters most without ModernFix's dynamic resources."""},
+        new String[] {"fastShapes", "true", """
+            # Merge block collision and outline shapes 64 voxels at a time. Blocks with detailed shapes register faster."""},
+        new String[] {"leafCulling", "true", """
+            # Leave out leaf faces that sit behind two or more other leaves, so forests take less work to draw. MoreCulling
+            # and Cull Leaves have their own version; Nitro's stays off when either is installed."""},
+        new String[] {"preciseLimiter", "true", """
+            # End frames exactly on time when an FPS limit is set. Minecraft's own wait is off by up to a few milliseconds,
+            # which makes a limited frame rate look less smooth than it is."""},
+        new String[] {"backgroundFps", "30", """
+            # Highest FPS while another window has focus. 0 leaves it alone. Stays off when Dynamic FPS is installed."""},
+        new String[] {"workerPriority", "true", """
+            # Let world generation, chunk building and file threads give way to the one that draws the game. ModernFix has its
+            # own version; Nitro's stays off when it is installed."""},
+        new String[] {"instantInventory", "true", """
+            # Open the inventory on the next frame. Minecraft waits for the next tick, up to 50 ms."""},
+        new String[] {"hudCache", "true", """
+            # Draw the HUD hudRefreshRate times per second and reuse the picture in the frames between. The crosshair and
+            # anything else that blends with the world is still drawn every frame."""},
+        new String[] {"hudRefreshRate", "60", """
+            # See hudCache. Lower is faster; markers that mods attach to things in the world start to lag below about 40."""},
+        new String[] {"shadowRefreshRate", "90", """
+            # With a shader pack, draw shadows at most this often per second and use them for the frames between as well. Shadows
+            # of the ground stay exact; those of things that move are up to one refresh late. 30 to 45 helps where shadows take
+            # most of a frame, 0 draws them in every frame. Packs with coloured block light always do."""},
+        new String[] {"asyncScreenshots", "true", """
+            # Take screenshots without stopping the game until the graphics card has caught up."""},
+        new String[] {"fastParticles", "true", """
+            # Particles look up their light once per tick instead of once per frame and skip the search for blocks to bump into
+            # where there is only air. Stays off when Particle Core is installed."""},
+        new String[] {"hiddenEntities", "true", """
+            # Do not draw mobs and block entities that are behind solid blocks. Entity Culling does the same; Nitro's version
+            # stays off when it is installed."""},
+        new String[] {"dynamicResolution", "false", """
+            # Draw the world with fewer pixels while the graphics card cannot reach dynamicResolutionFps, and sharpen it back to
+            # full size. Hand, HUD and menus stay at full size. Not used with shader packs or Fabulous graphics."""},
+        new String[] {"dynamicResolutionFps", "60", """
+            # The FPS dynamicResolution aims for."""},
+        new String[] {"dynamicResolutionMinimum", "50", """
+            # The smallest dynamicResolution may go, in percent of the window's width."""},
+        new String[] {"selfCheck", "true", """
+            # Measure hudCache, shadowRefreshRate, hiddenEntities and fastParticles on this PC after half a minute of
+            # playing. One that makes frames slower is turned off until the next start. The log has the numbers."""},
+        new String[] {"shaderCrashGuard", "true", """
+            # When the game stopped while a shader pack was loading, start with shaders off once instead of crashing again."""},
+        new String[] {"safeRegistries", "true", """
+            # Several mods fill Minecraft's dispenser, fire and item property tables at the same moment during loading, which can
+            # lose entries or crash. This makes them take turns."""},
         new String[] {"worldLoadFixes", "true", """
             # World-load fixes for mods that redo large work at every server start / data pack load: Sable applies its
             # physics block properties once instead of once per dimension (46 here), Hexerei's woodcutter recipe scan only
             # looks at wood-result crafting recipes, Farmer's Delight tool-ability ingredients resolve once per ability,
-            # Relics only scans its own items when creative tabs are built. Same results, seconds less per world join."""},
+            # Relics only scans its own items when creative tabs are built, Every Compat only fills the tab being built,
+            # ComputerCraft builds the tabs when a script asks for them, Composter Compatibilities sorts recipes by result once,
+            # an unlocked recipe only checks the advancements waiting for it. KubeJS reads recipes on all cores, Sawmill, Field
+            # Guide and FramedBlocks go through their lists once, Composter Compatibilities and Zeta work next to the server.
+            # Registries are searched for together, single-player packets are not split, and creative tabs and the shader pack
+            # are prepared while the world opens. Recipes, loot tables, advancements and tags are read ahead on all cores.
+            # Same results, up to a minute less per world join."""},
         new String[] {"spawnFixes", "true", """
             # A mob whose equipment is queried while it is still being constructed (Forbidden Arcanus hook + Spawn's clams
             # here) throws and never spawns; the server retries every tick and logs a stack trace each time. Answer such
@@ -304,13 +440,16 @@ public final class NitroSettings {
             # Load-order fixes between specific mods. Create Ore Excavation decides whether to register its KubeJS wrapper
             # for Create's ProcessingOutput from a flag its mod constructor sets, but KubeJS may run the plugin first
             # (mods construct in parallel), registering the wrapper twice and failing KubeJS ("Wrapper ... already exists").
-            # The flag is derived from the mod list right before it is read."""},
+            # The flag is derived from the mod list right before it is read.
+            # Also faster startup scans: Moonlight's generated packs and color sets, Every Compat's name patterns, Resourceful
+            # Lib's block outlines, ExtraSounds' sound list, the block models that Easy Anvils, Easy Magic, Visual Workbench and
+            # Diagonal Blocks swap, and the Create submarine mod's glowing blocks. Same results."""},
         new String[] {"startupReport", "true", """
             # Print a phase timing summary (main menu, world load, JEI) to the log, plus one table at the end of
             # loading that lists every Nitro fix and whether it is active, with the reason when it is not."""},
         new String[] {"experimentalJeiSearchReuse", "false", """
-            Reuse a bounded set of normalized text during background JEI startup. Tooltip providers
-            and the index still run against the current world. Experimental until benchmarked."""},
+            # Reuse a bounded set of normalized text during background JEI startup. Tooltip providers
+            # and the index still run against the current world. Experimental until benchmarked."""},
         new String[] {"detailedDiagnostics", "false", """
             # Measure resource reload listeners and playable frame intervals. On clients, collect GC
             # pauses and post-GC heap usage using a small local Java Flight Recorder stream when available.
@@ -456,6 +595,15 @@ public final class NitroSettings {
             lines.add(key + "=" + value);
         }
         Files.write(file, lines, StandardCharsets.UTF_8);
+    }
+
+    /** Up to 1.5.0 one option's description was written without its #, so that it read as two more options. */
+    private static void commentOutNotes(Path file) throws IOException {
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        String fixed = text.replaceAll("(?m)^(?=Reuse a bounded set of normalized text|and the index still run against)", "# ");
+        if (!fixed.equals(text)) {
+            Files.writeString(file, fixed, StandardCharsets.UTF_8);
+        }
     }
 
     private static void writeDefaults(Path file) throws IOException {

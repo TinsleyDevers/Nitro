@@ -140,8 +140,7 @@ final class AgentLoader {
             Path agent = NitroLaunchFiles.extract(gameDir, AGENT_RESOURCE, "nitro-attach-agent");
             boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
             Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
-            helper = new ProcessBuilder(java.toString(), "--add-modules", "jdk.attach", "-cp",
-                agent.toString(), "nitro.agent.Attach", gameDir.toString())
+            helper = new ProcessBuilder(java.toString(), "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx64m", "-cp", agent.toString(), "nitro.agent.Attach", gameDir.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile())
                 .start();

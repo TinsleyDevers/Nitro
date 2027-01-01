@@ -25,14 +25,18 @@ import java.util.Properties;
 
 public final class NitroConfigScreen extends Screen {
     private enum Option {
-        AGENT("autoAttachAgent", "agent"), JEI("asyncJei", "jei"),
-        REPORT("startupReport", "report"), DETAIL("detailedDiagnostics", "detail");
+        AGENT("autoAttachAgent", "agent", false), JEI("asyncJei", "jei", false), MODELS("lazyModels", "models", false),
+        HUD("hudCache", "hud", true), RESOLUTION("dynamicResolution", "resolution", true),
+        REPORT("startupReport", "report", true), DETAIL("detailedDiagnostics", "detail", true);
 
         final String configKey;
         final String label;
+        /** Two of these share a row. */
+        final boolean half;
 
-        Option(String configKey, String label) {
+        Option(String configKey, String label, boolean half) {
             this.configKey = configKey;
+            this.half = half;
             this.label = "screen.nitro." + label;
         }
     }
@@ -60,6 +64,9 @@ public final class NitroConfigScreen extends Screen {
         this.version = version;
         initial.put(Option.AGENT, settings.autoAttachAgent);
         initial.put(Option.JEI, settings.asyncJei);
+        initial.put(Option.MODELS, settings.lazyModels);
+        initial.put(Option.HUD, settings.hudCache);
+        initial.put(Option.RESOLUTION, settings.dynamicResolution);
         initial.put(Option.REPORT, settings.startupReport);
         initial.put(Option.DETAIL, settings.detailedDiagnostics);
         try {
@@ -82,19 +89,23 @@ public final class NitroConfigScreen extends Screen {
     protected void init() {
         int width = Math.min(320, this.width - 16);
         int x = (this.width - width) / 2;
-        top = Math.max(4, (height - 228) / 2);
+        top = Math.max(4, (height - 236) / 2);
         addRenderableWidget(Button.builder(Component.literal("Optimize Minecraft"), button ->
             minecraft.setScreen(new OptimizerScreen(this, settings))).bounds(x, top + 40, width, 20).build());
         int y = top + 64;
+        int half = (width - 4) / 2;
+        boolean right = false;
         for (Option option : Option.values()) {
             Button button = addRenderableWidget(Button.builder(label(option), action -> {
                 selected.compute(option, (key, previous) -> !previous);
                 action.setMessage(label(option));
-            }).bounds(x, y, width, 20).build());
+            }).bounds(right ? x + half + 4 : x, y, option.half ? half : width, 20).build());
             button.active = !overridden(option);
-            y += 22;
+            right = option.half && !right;
+            if (!right) {
+                y += 22;
+            }
         }
-        int half = (width - 4) / 2;
         addRenderableWidget(Button.builder(Component.translatable("screen.nitro.copy"), button -> copyReport())
             .bounds(x, y + 4, half, 20).build());
         boolean loaded = Boolean.getBoolean("nitro.agentLoaded");
@@ -183,7 +194,7 @@ public final class NitroConfigScreen extends Screen {
         graphics.drawCenteredString(font,
             Component.translatable("screen.nitro.agent_status", NitroReport.agentState(settings)), width / 2, top + 13, 0xd2d2d2);
         graphics.drawCenteredString(font, Component.translatable("screen.nitro.restart"), width / 2, top + 26, 0xb8b8b8);
-        graphics.drawCenteredString(font, status, width / 2, top + 210, 0xffdf82);
+        graphics.drawCenteredString(font, status, width / 2, top + 226, 0xffdf82);
     }
 
     private static void drawJeiStatus(RenderGuiEvent.Post event) {

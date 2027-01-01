@@ -59,11 +59,12 @@ public final class ProfileSetup {
         Path after = dir.resolve(target.getFileName() + ".after");
         String original = Files.readString(target);
         boolean undo = mode.equals("restore");
+        String earlier = !undo && Files.exists(after) ? Files.readString(after) : null;
         String updated;
         if (undo) {
             updated = restore(original, Files.readString(before), Files.readString(after), curse);
         } else {
-            if (Files.exists(after)) throw new IOException("Restore the previous launcher change first.");
+            if (earlier != null && !sameSettings(original, earlier, curse)) throw new IOException("Restore the previous launcher change first.");
             updated = original;
             if (mode.contains("java")) {
                 general(original);
@@ -71,6 +72,9 @@ public final class ProfileSetup {
                 var chosen = JavaFinder.find(game).stream().filter(j -> j.executable().toString().equals(javaPath)
                     && !j.home().startsWith(instance)).findFirst().orElseThrow(() -> new IOException("Java 25 missing"));
                 updated = JavaSetup.withJava(updated, chosen.executable().toString().replace('\\', '/'));
+            }
+            if (mode.contains("java") || mode.contains("args")) {
+                updated = withFasterStart(updated, inheritedArguments(instance), mode.contains("java") ? 25 : Runtime.version().feature(), curse);
             }
             if (mode.contains("agent")) {
                 Path stub = dir.resolve("nitro-agent.jar");
@@ -90,20 +94,54 @@ public final class ProfileSetup {
             if ((checkRunning && running(curse)) || !Files.readString(target).equals(original))
                 throw new IOException("Launcher reopened or profile changed");
             if (!undo) {
-                Files.deleteIfExists(before);
-                Files.writeString(before, original, StandardOpenOption.CREATE_NEW);
-                Files.writeString(after, updated, StandardOpenOption.CREATE_NEW);
+                if (earlier == null) {
+                    Files.deleteIfExists(before);
+                    Files.writeString(before, original, StandardOpenOption.CREATE_NEW);
+                }
+                Files.writeString(after, updated);
             }
             try {
                 Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException failure) {
-                if (!undo) Files.deleteIfExists(after);
+                if (earlier != null) Files.writeString(after, earlier);
+                else if (!undo) Files.deleteIfExists(after);
                 throw failure;
             }
             if (undo) Files.delete(after);
         } finally {
             Files.deleteIfExists(tmp);
         }
+    }
+
+    /** Adds {@link JavaArguments} to the profile's own. One that uses the launcher's gets a copy of those to add them to. */
+    static String withFasterStart(String config, String inherited, int java, boolean curse) throws IOException {
+        if (curse) {
+            String token = token(config);
+            String own = token.equals("null") ? "" : token.substring(1, token.length() - 1);
+            // Arguments of its own would replace the app's, and those can't be read here.
+            String missing = own.isBlank() ? "" : JavaArguments.missing(own, java);
+            return missing.isEmpty() ? config : replaceToken(config, '"' + own + ' ' + missing + '"');
+        }
+        var values = general(config);
+        String previous = "true".equalsIgnoreCase(values.get("OverrideJavaArgs")) ? values.getOrDefault("JvmArgs", "") : inherited;
+        String missing = previous == null ? "" : JavaArguments.missing(previous, java);
+        return missing.isEmpty() ? config : JavaSetup.withSettings(config, Map.of("OverrideJavaArgs", "true",
+            "JvmArgs", JavaArguments.append(previous, missing)));
+    }
+
+    /** What a Prism or Portal profile without Java arguments of its own is started with, or null if that can't be found. */
+    static String inheritedArguments(Path instance) throws IOException {
+        Path launcher = instance.getParent() == null ? null : instance.getParent().getParent();
+        if (launcher == null) return null;
+        for (String name : List.of("portallauncher.cfg", "prismlauncher.cfg")) {
+            Path config = launcher.resolve(name);
+            if (Files.isRegularFile(config)) return general(Files.readString(config)).getOrDefault("JvmArgs", "");
+        }
+        return null;
+    }
+
+    private static boolean sameSettings(String current, String applied, boolean curse) throws IOException {
+        return curse ? token(current).equals(token(applied)) : general(current).equals(general(applied));
     }
 
     static String append(String original, String arg, boolean curse) throws IOException {
@@ -119,7 +157,7 @@ public final class ProfileSetup {
         checkDuplicate(previous);
         if (!"true".equalsIgnoreCase(values.get("OverrideJavaArgs")))
             throw new IOException("Inherited JVM arguments. Use Copy JVM argument to preserve launcher defaults.");
-        return JavaSetup.withSettings(original, Map.of("JvmArgs", previous + (previous.isBlank() ? "" : " ") + arg));
+        return JavaSetup.withSettings(original, Map.of("JvmArgs", JavaArguments.append(previous, arg)));
     }
 
     private static void checkDuplicate(String previous) throws IOException {

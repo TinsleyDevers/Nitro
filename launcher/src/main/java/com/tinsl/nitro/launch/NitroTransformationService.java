@@ -25,6 +25,7 @@ public final class NitroTransformationService implements ITransformationService 
     private static final Logger LOGGER = LogManager.getLogger("Nitro");
     static final String PROP_LAYER_START = "nitro.layerStartNanos";
     private boolean envelopeCompatibility;
+    private JarPreload jars;
 
     @Override
     public @NotNull String name() {
@@ -49,6 +50,9 @@ public final class NitroTransformationService implements ITransformationService 
         try {
             NitroSettings settings = NitroSettings.load(gameDir);
             reportConfigSources(settings);
+            if (settings.lazyModels) {
+                LazyModels.enable(gameDir);
+            }
             if (!settings.classCache) {
                 removeClassCache(gameDir.resolve(".nitro").resolve("classcache"));
             }
@@ -63,9 +67,20 @@ public final class NitroTransformationService implements ITransformationService 
             if (!settings.resolverPatch && Runtime.version().feature() < 24) {
                 LOGGER.info("Nitro: module resolver patch disabled in config; only loader patches will be applied");
             }
+            if (settings.loaderPatches && settings.parallelJars) {
+                jars = JarPreload.start(gameDir);
+            }
             Instrumentation inst = AgentLoader.load(gameDir, settings.autoAttachAgent);
+            if (inst != null && settings.resolverPatch && Runtime.version().feature() >= 24) {
+                LoaderPatches.patchExportCheck(inst);
+            }
             if (inst != null && settings.loaderPatches) {
-                LoaderPatches.apply(inst, gameDir, settings.classCache);
+                if (jars != null && !LoaderPatches.useOpenedJars(inst, jars)) {
+                    closeJars();
+                }
+                LoaderPatches.apply(inst, gameDir, settings.classCache, settings.classPreload);
+            } else {
+                closeJars();
             }
         } catch (Throwable t) {
             LOGGER.warn("Nitro: early launch patches failed; continuing without them", t);
@@ -174,6 +189,14 @@ public final class NitroTransformationService implements ITransformationService 
         if (System.getProperty(PROP_LAYER_START) == null) {
             System.setProperty(PROP_LAYER_START, Long.toString(System.nanoTime()));
         }
+        closeJars();
         return envelopeCompatibility ? List.of(new EnvelopeJeiCompatibility()) : List.of();
+    }
+
+    private void closeJars() {
+        if (jars != null) {
+            jars.closeUnused();
+            jars = null;
+        }
     }
 }

@@ -1,10 +1,12 @@
 package com.tinsl.nitro.mixin.modernfix;
 
 import com.tinsl.nitro.Nitro;
+import com.tinsl.nitro.client.ModelLocations;
 import com.tinsl.nitro.client.ModelUniverse;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
@@ -41,11 +43,17 @@ public abstract class ModelBakeEventHelperCacheMixin {
     @Shadow @Final @Mutable private Set<String> namespacesWithModels;
 
     @Unique private boolean nitro$hit;
+    /** The blocks and items, listed ahead of time. */
+    @Unique private ModelLocations nitro$listed;
 
     @Redirect(method = "<init>", at = @At(value = "NEW",
         target = "(I)Lit/unimi/dsi/fastutil/objects/ObjectLinkedOpenHashSet;"))
     private ObjectLinkedOpenHashSet<ModelResourceLocation> nitro$allocateLocations(int capacity) {
-        return new ObjectLinkedOpenHashSet<>(ModelUniverse.currentLocations() == null ? capacity : 0);
+        if (ModelUniverse.currentLocations() == null) {
+            nitro$listed = ModelUniverse.takePrepared();
+            return new ObjectLinkedOpenHashSet<>(nitro$listed == null ? capacity : 0);
+        }
+        return new ObjectLinkedOpenHashSet<>(0);
     }
 
     /** First Set.forEach in the constructor: the walk over every block generating its state model locations. */
@@ -58,6 +66,12 @@ public abstract class ModelBakeEventHelperCacheMixin {
             nitro$hit = true;
             return;
         }
+        if (nitro$listed != null) {
+            for (ResourceLocation block : BuiltInRegistries.BLOCK.keySet()) {
+                namespacesWithModels.add(block.getNamespace());
+            }
+            return;
+        }
         blockEntries.forEach(generate);
     }
 
@@ -67,7 +81,11 @@ public abstract class ModelBakeEventHelperCacheMixin {
         at = @At(value = "INVOKE", target = "Ljava/util/Set;forEach(Ljava/util/function/Consumer;)V", ordinal = 1)
     )
     private void nitro$skipItemWalkWhenCached(Set<Object> itemKeys, Consumer<Object> add) {
-        if (!nitro$hit) {
+        if (nitro$listed != null) {
+            for (ResourceLocation item : BuiltInRegistries.ITEM.keySet()) {
+                namespacesWithModels.add(item.getNamespace());
+            }
+        } else if (!nitro$hit) {
             itemKeys.forEach(add);
         }
     }
@@ -87,7 +105,11 @@ public abstract class ModelBakeEventHelperCacheMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/resources/FileToIdConverter;listMatchingResources(Lnet/minecraft/server/packs/resources/ResourceManager;)Ljava/util/Map;")
     )
     private Map<ResourceLocation, Resource> nitro$skipItemListingWhenCached(FileToIdConverter converter, ResourceManager manager) {
-        return nitro$hit ? Map.of() : converter.listMatchingResources(manager);
+        if (nitro$hit) {
+            return Map.of();
+        }
+        Map<ResourceLocation, Resource> listed = ModelUniverse.takeItemModels(manager);
+        return listed != null ? listed : converter.listMatchingResources(manager);
     }
 
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -104,6 +126,11 @@ public abstract class ModelBakeEventHelperCacheMixin {
                 Nitro.LOGGER.info("Nitro: reused {} model locations from the earlier model event of this reload", cached.size());
                 return;
             }
+        }
+        if (nitro$listed != null) {
+            nitro$listed.addAll(this.topLevelModelLocations);
+            this.topLevelModelLocations = nitro$listed;
+            nitro$listed = null;
         }
         ModelUniverse.publish(this.topLevelModelLocations, this.namespacesWithModels);
     }

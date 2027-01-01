@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.6.0
+### New
+- Models load when you first see them instead of all at startup (needs ModernFix, which has this but leaves it off).
+  If a block or item looks wrong, turn off "Load models on demand" in Nitro's settings.
+- Mod jars are opened on several threads.
+- Nitro remembers which classes your last launch used and loads them on idle cores. The second launch is faster than the first.
+- Trees draw fewer hidden leaves. Off if you have MoreCulling or Cull Leaves.
+- More FPS with a busy HUD: it's drawn 60 times per second and reused in between.
+- More FPS with shader packs: shadows are drawn 90 times per second and reused in between.
+- Mobs and block entities behind walls aren't drawn. Off if you have Entity Culling.
+- Cheaper particles. Off if you have Particle Core.
+- Dynamic resolution: draws the world smaller when your graphics card can't keep up (off by default).
+- A shader pack that crashes the game while loading is turned off for the next start.
+- Smoother FPS limit, 30 FPS in the background, instant inventory, and screenshots that don't freeze the game.
+- `/nitro benchmark` shows your FPS and whether your processor or graphics card is the limit.
+- Nitro checks its own FPS features on your PC and turns off any that make it slower.
+### Changed
+- Block models are baked once instead of once per block state.
+- Blocks with detailed shapes register faster.
+- Recipes, loot tables, advancements and tags are read on all cores.
+- Joining a world is a lot faster, most of all with Every Compat, ComputerCraft, Copycats+, Composter Compatibilities,
+  KubeJS, Sawmill, FramedBlocks, Field Guide, Sable or Quark.
+- Starting the game is faster with Moonlight, Every Compat, MoreCulling, Resourceful Lib or Connector.
+- Single-player no longer splits large packets that never leave the game.
+- Optimize also sets Java arguments that start the game a little faster and avoid a freeze soon after joining a world.
+  On Java 25 the game uses less memory too.
+- Athena no longer looks up the same block again for each of its states.
+### Fixed
+- Crashes and missing entries when several mods register dispenser, fire or item properties at the same time.
+- The server freezing for a few seconds when a player unlocks thousands of recipes at once, like with Quark.
+- A warning about unknown settings called "Reuse" and "and" at every start.
+- Nitro's faster mixin lookup never took effect. It does now.
+- On Prism and Portal, Optimize could run two Java arguments together, which could keep the game from starting.
+- Every Compat's wooden beams counted as planks in some launches and not in others. They no longer do.
+
 ## 1.5.0
 - Uses the new logo in the Minecraft mod list, project icon, README, and gallery artwork.
 - Mod description now points players to the configuration file.

@@ -25,11 +25,16 @@ import java.util.Set;
  * The check is equivalent to: (a) no two automatic modules that a module reads share a package,
  * (b) no automatic module a module reads exports one of that module's own packages, and (c) the
  * qualified/unqualified exports of the (few) explicit modules do not collide with any of the
- * above. (a) can be decided once globally, (b) and (c) are linear in the number of packages. Same
- * failures, same exception (via the JDK's own {@code failTwoSuppliers}), a fraction of the work.
+ * above. (a) can be decided once globally, (b) and (c) are linear in the number of packages. The JDK
+ * also makes sure that nothing is read twice under one name and that explicit modules can see the
+ * services they use or provide, and so does this. Same failures, same exceptions (thrown by the JDK's
+ * own methods), a fraction of the work. Java 25 still has the slow version.
  */
 public final class FastExports {
     private static final MethodHandle FAIL_TWO_SUPPLIERS;
+    private static final MethodHandle FAIL;
+    /** Null before Java versions that forgive a missing service when an optional module is missing too. */
+    private static final MethodHandle MISSING_OPTIONAL_MODULE;
 
     static {
         try {
@@ -38,12 +43,24 @@ public final class FastExports {
             // instance method: (Resolver, ModuleDescriptor, String, ModuleDescriptor, ModuleDescriptor)V
             FAIL_TWO_SUPPLIERS = lookup.findVirtual(resolver, "failTwoSuppliers",
                 MethodType.methodType(void.class, ModuleDescriptor.class, String.class, ModuleDescriptor.class, ModuleDescriptor.class));
+            FAIL = lookup.findStatic(resolver, "resolveFail",
+                MethodType.methodType(void.class, String.class, Object[].class)).asFixedArity();
+            MISSING_OPTIONAL_MODULE = missingOptionalModule(lookup, resolver);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
     }
 
     private FastExports() {}
+
+    private static MethodHandle missingOptionalModule(MethodHandles.Lookup lookup, Class<?> resolver) throws IllegalAccessException {
+        try {
+            return lookup.findVirtual(resolver, "requiresStaticMissingModule",
+                MethodType.methodType(boolean.class, ModuleDescriptor.class, Set.class));
+        } catch (NoSuchMethodException e) {
+            return null; // Java 21
+        }
+    }
 
     /** Called from the patched Resolver with the Resolver instance (needed for its failTwoSuppliers). */
     public static void checkExportSuppliers(Object resolver, Map<ResolvedModule, Set<ResolvedModule>> graph) {
@@ -90,9 +107,17 @@ public final class FastExports {
                 }
             }
             // (c) explicit modules' exports
-            Map<String, ModuleDescriptor> named = null;
+            Map<String, ModuleDescriptor> named = new HashMap<>();
+            Set<String> names = new HashSet<>(reads.size() * 2);
+            names.add(name1);
             for (ResolvedModule endpoint : reads) {
                 ModuleDescriptor d2 = endpoint.reference().descriptor();
+                if (d2 != d1 && !names.add(d2.name())) {
+                    if (d2.name().equals(name1)) {
+                        fail("Module %s reads another module named %s", name1, name1);
+                    }
+                    fail("Module %s reads more than one module named %s", name1, d2.name());
+                }
                 if (d2.isAutomatic()) {
                     continue;
                 }
@@ -108,15 +133,69 @@ public final class FastExports {
                     if (a != null && reads.contains(byDescriptor.get(a))) {
                         fail(resolver, d1, source, d2, a);
                     }
-                    if (named == null) {
-                        named = new HashMap<>();
-                    }
                     ModuleDescriptor prev = named.putIfAbsent(source, d2);
                     if (prev != null) {
                         fail(resolver, d1, source, d2, prev);
                     }
                 }
             }
+            if (d1.isAutomatic()) {
+                continue;
+            }
+            for (String service : d1.uses()) {
+                String pn = packageOf(service);
+                if (!visible(pn, own, named, autoPackages, reads, byDescriptor)) {
+                    failService(resolver, d1, reads, "uses", service, pn);
+                }
+            }
+            for (ModuleDescriptor.Provides provides : d1.provides()) {
+                String pn = packageOf(provides.service());
+                if (!visible(pn, own, named, autoPackages, reads, byDescriptor)) {
+                    failService(resolver, d1, reads, "provides", provides.service(), pn);
+                }
+            }
+        }
+    }
+
+    private static boolean visible(String pn, Set<String> own, Map<String, ModuleDescriptor> named, Map<String, ModuleDescriptor> autoPackages,
+                                   Set<ResolvedModule> reads, Map<ModuleDescriptor, ResolvedModule> byDescriptor) {
+        if (own.contains(pn) || named.containsKey(pn)) {
+            return true;
+        }
+        ModuleDescriptor automatic = autoPackages.get(pn);
+        return automatic != null && reads.contains(byDescriptor.get(automatic));
+    }
+
+    private static String packageOf(String className) {
+        int dot = className.lastIndexOf('.');
+        return dot < 0 ? "" : className.substring(0, dot);
+    }
+
+    /** Words it the way the running Java does. */
+    private static void failService(Object resolver, ModuleDescriptor module, Set<ResolvedModule> reads, String verb, String service, String pn) {
+        if (MISSING_OPTIONAL_MODULE == null) {
+            fail("Module %s does not read a module that exports %s", module.name(), pn);
+        }
+        boolean forgiven;
+        try {
+            forgiven = (boolean) MISSING_OPTIONAL_MODULE.invoke(resolver, module, reads);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+        if (!forgiven) {
+            fail("Module %s " + verb + " %s but does not read a module that exports %s to %s", module.name(), service, pn, module.name());
+        }
+    }
+
+    private static void fail(String message, Object... details) {
+        try {
+            FAIL.invoke(message, details);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
         }
     }
 

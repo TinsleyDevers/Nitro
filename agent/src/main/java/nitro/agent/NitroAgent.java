@@ -88,7 +88,7 @@ public final class NitroAgent {
             }
         } catch (Throwable t) {
             Throwable cause = t;
-            while (cause.getCause() != null && cause instanceof java.lang.reflect.InvocationTargetException) {
+            while (cause.getCause() != null && (cause instanceof java.lang.reflect.InvocationTargetException || cause instanceof ExceptionInInitializerError)) {
                 cause = cause.getCause();
             }
             System.setProperty(PROP_ERROR, cause.toString());

@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tinsl.nitro.client.ModelUniverse;
 import com.tinsl.nitro.client.NamespaceIndex;
 import com.tinsl.nitro.client.ReloadGeneration;
+import com.tinsl.nitro.compat.ModTargets;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -24,6 +25,9 @@ public abstract class ModelManagerReloadMixin {
                                                          ProfilerFiller applyProfiler, Executor prepare, Executor apply,
                                                          Operation<CompletableFuture<Void>> original) {
         long generation = ReloadGeneration.next();
+        if (ModTargets.check("modernfix.modelCache", true).active()) {
+            ModelUniverse.prepare(manager);
+        }
         try {
             CompletableFuture<Void> reload = original.call(barrier, manager, prepareProfiler, applyProfiler, prepare, apply);
             return reload.whenComplete((value, failure) -> nitro$releaseModelIndexes(generation));

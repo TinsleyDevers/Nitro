@@ -2,10 +2,12 @@ package com.tinsl.nitro.jei;
 
 import com.google.common.collect.ImmutableSetMultimap;
 import com.tinsl.nitro.Nitro;
+import com.tinsl.nitro.client.WorldWarmup;
 import com.tinsl.nitro.common.NitroSettings;
 import com.tinsl.nitro.diagnostics.NitroDiagnostics;
 import com.tinsl.nitro.diagnostics.NitroDiagnostics.JeiState;
 import com.tinsl.nitro.mixin.jei.JeiStarterAccessor;
+import com.tinsl.nitro.recipes.Composting;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.helpers.IColorHelper;
 import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
@@ -182,6 +184,8 @@ public final class AsyncJeiStarter {
 
         final IColorHelper colorHelper = new ColorHelper(acc.nitro$getColorNameConfig());
         final SubtypeManager subtypeManager = PluginLoader.registerSubtypes(data);
+        WorldWarmup.finishTabs();
+        Composting.finish();
         final IngredientManager ingredientManager = call(() -> jei.registerIngredients(data, subtypeManager, colorHelper, clientConfigs));
 
         final List<IStopCallback> localStops = new ArrayList<>();

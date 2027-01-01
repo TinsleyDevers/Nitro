@@ -23,7 +23,7 @@ final class OptimizerScreen extends Screen {
     private final Screen parent;
     private final NitroSettings settings;
     private Optimization plan;
-    private boolean java, agent, tune, custom, done, started;
+    private boolean java, agent, arguments, tune, custom, done, started;
     private Component message = Component.translatable("screen.nitro.optimize.checking");
     private int top, left, panel;
 
@@ -51,17 +51,21 @@ final class OptimizerScreen extends Screen {
         if (custom) {
             int third = (panel - 8) / 3;
             toggle("java", java, javaAvailable(), 0, third, javaValue(), javaTip());
-            toggle("agent", agent, agentAvailable(), third + 4, third, agentValue(), agentTip());
+            if (plan.agentWorthwhile) {
+                toggle("agent", agent, agentAvailable(), third + 4, third, agentValue(), agentTip());
+            } else {
+                toggle("arguments", arguments, plan.canSpeedUp, third + 4, third, argumentsValue(), argumentsTip());
+            }
             toggle("fixes", tune, !plan.fixes.isEmpty(), 2 * third + 8, panel - 2 * third - 8,
                 plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.value.all_on") : null,
                 plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.fixes.none")
                     : Component.translatable("screen.nitro.optimize.fixes.tip", String.join(", ", plan.fixes.keySet())));
         } else {
             Button copyArgument = button(Component.translatable("screen.nitro.copy_argument"), 0, 100, half, () -> {
-                minecraft.keyboardHandler.setClipboard(plan.hint.argument(plan.game));
+                minecraft.keyboardHandler.setClipboard(copyArguments() ? plan.arguments : plan.hint.argument(plan.game));
                 message = Component.translatable("screen.nitro.argument_copied");
             });
-            copyArgument.active = plan.manual;
+            copyArgument.active = plan.manual || copyArguments();
             copyArgument.setTooltip(Tooltip.create(Component.literal(plan.hint.steps())));
             Button copyJava = button(Component.translatable("screen.nitro.optimize.copy_java"), half + 4, 100, panel - half - 4, () -> {
                 minecraft.keyboardHandler.setClipboard(plan.java25);
@@ -76,7 +80,7 @@ final class OptimizerScreen extends Screen {
         // One click for most players; Customize swaps the copy buttons for the three toggles.
         int small = 76;
         button(Component.translatable(custom ? "screen.nitro.optimize.apply" : "screen.nitro.optimize.automatic"),
-            0, 124, panel - 2 * small - 8, this::apply).active = java || agent || tune;
+            0, 124, panel - 2 * small - 8, this::apply).active = java || agent || arguments || tune;
         button(Component.translatable(custom ? "screen.nitro.optimize.reset" : "screen.nitro.optimize.customize"),
             panel - 2 * small - 4, 124, small, () -> {
                 custom = !custom;
@@ -116,16 +120,29 @@ final class OptimizerScreen extends Screen {
     private Component agentValue() {
         if (plan.active) return Component.translatable("screen.nitro.optimize.value.in_use");
         if (agentAvailable()) return null;
-        if (!plan.agentWorthwhile) return Component.translatable("screen.nitro.optimize.value.not_needed");
         return Component.translatable("screen.nitro.optimize.value.manual");
     }
 
     private Component agentTip() {
         if (plan.active) return Component.translatable("screen.nitro.optimize.agent.active_tip");
-        if (!plan.agentWorthwhile) return Component.translatable("screen.nitro.optimize.agent.not_needed_tip");
         if (plan.canWriteArg) return Component.translatable("screen.nitro.optimize.agent.argument_tip");
         if (plan.canAttach) return Component.translatable("screen.nitro.optimize.agent.attach_tip");
         return Component.translatable("screen.nitro.optimize.agent.manual_tip");
+    }
+
+    private Component argumentsValue() {
+        if (plan.canSpeedUp) return null;
+        return Component.translatable("screen.nitro.optimize.value." + (plan.arguments.isEmpty() ? "in_use" : "manual"));
+    }
+
+    private Component argumentsTip() {
+        if (plan.arguments.isEmpty()) return Component.translatable("screen.nitro.optimize.arguments.in_use_tip");
+        return Component.translatable("screen.nitro.optimize.arguments." + (plan.canSpeedUp ? "tip" : "manual_tip"), plan.arguments);
+    }
+
+    /** Java 24 and later need no agent, so what is left to copy there are the arguments for a faster start. */
+    private boolean copyArguments() {
+        return !plan.agentWorthwhile && !plan.arguments.isEmpty();
     }
 
     /** Reading the instance looks for Java installs on disk, so it runs off the render thread. */
@@ -172,6 +189,7 @@ final class OptimizerScreen extends Screen {
     private void defaults() {
         java = javaAvailable();
         agent = agentAvailable() && plan.agentWorthwhile && !java;
+        arguments = plan.canSpeedUp;
         tune = false;
         message = summary();
     }
@@ -181,7 +199,7 @@ final class OptimizerScreen extends Screen {
         if (plan.state.equals("Failed")) {
             key = "failed";
         } else if (plan.state.startsWith("Applied") && ((plan.state.contains("java") && Runtime.version().feature() < 24)
-                || (plan.state.contains("agent") && !plan.active))) {
+                || (plan.state.contains("agent") && !plan.active) || (plan.state.contains("args") && !plan.arguments.isEmpty()))) {
             key = "not_active";
         } else if (java) {
             key = "java_warning";
@@ -189,10 +207,12 @@ final class OptimizerScreen extends Screen {
             key = "curse_warning";
         } else if (plan.manual && !agent) {
             key = "manual";
-        } else if (agent || tune) {
+        } else if (agent || arguments || tune) {
             key = "restart";
         } else if (!plan.java25.isEmpty()) {
             key = "java_optional";
+        } else if (copyArguments()) {
+            key = "arguments_manual";
         } else if (plan.active) {
             key = "nothing";
         } else if (!plan.agentWorthwhile) {
@@ -213,6 +233,7 @@ final class OptimizerScreen extends Screen {
         Button b = button(Component.translatable("screen.nitro.optimize." + name, value), x, 100, size, () -> {
             if (name.equals("java")) java = !java;
             else if (name.equals("agent")) agent = !agent;
+            else if (name.equals("arguments")) arguments = !arguments;
             else tune = !tune;
             message = summary();
             rebuildWidgets();
@@ -222,7 +243,7 @@ final class OptimizerScreen extends Screen {
     }
 
     private void apply() {
-        String mode = (java ? "java" : "") + (agent && plan.canWriteArg ? "agent" : "");
+        String mode = (java ? "java" : "") + (agent && plan.canWriteArg ? "agent" : "") + (arguments ? "args" : "");
         try {
             plan.save(agent, tune);
             plan.queue(mode);
@@ -286,13 +307,20 @@ final class OptimizerScreen extends Screen {
             int runtime = Runtime.version().feature();
             row(g, 0, "java", Component.translatable("screen.nitro.optimize.value.java", runtime),
                 Component.translatable("screen.nitro.optimize.value.java", java ? 25 : runtime), now, next);
-            row(g, 1, "agent", onOff(plan.active), agent || plan.active ? onOff(true)
-                : plan.agentWorthwhile ? onOff(false) : Component.translatable("screen.nitro.optimize.value.not_needed"), now, next);
+            if (plan.agentWorthwhile) {
+                row(g, 1, "agent", onOff(plan.active), onOff(agent || plan.active), now, next);
+            } else {
+                row(g, 1, "arguments", speed(plan.arguments.isEmpty()), speed(arguments || plan.arguments.isEmpty()), now, next);
+            }
             Component fixesNow = plan.fixes.isEmpty() ? Component.translatable("screen.nitro.optimize.value.all_on")
                 : Component.translatable("screen.nitro.optimize.value.some_off", plan.fixes.size());
             row(g, 2, "fixes", fixesNow, tune ? Component.translatable("screen.nitro.optimize.value.all_on") : fixesNow, now, next);
         }
         g.drawCenteredString(font, message, center, top + 86, 0xb8b8b8);
+    }
+
+    private static Component speed(boolean faster) {
+        return Component.translatable("screen.nitro.optimize.value." + (faster ? "faster" : "standard"));
     }
 
     private static Component onOff(boolean on) {

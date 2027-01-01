@@ -11,7 +11,7 @@ ZambieLib release in a clean instance. Use a disposable world for client tests.
 | Modrinth App | launcher default | 19.70.0.469 | Agent result, inventory, JEI search, recipe display and rejoin |
 | CurseForge | launcher default | 19.70.0.469 | Agent result, inventory, JEI search, recipe display and rejoin |
 
-For the client runs, enable **Detailed performance diagnostics** in Nitro's Config screen and
+For the client runs, enable **Detailed diagnostics** in Nitro's Config screen and
 restart. Begin at the main menu. Enter a world and open the inventory. With JEI installed, search
 for an item and open a recipe. Leave to the menu and rejoin, then repeat the inventory and JEI
 steps. Save the copyable report. Check the UI itself and validate the resulting log with

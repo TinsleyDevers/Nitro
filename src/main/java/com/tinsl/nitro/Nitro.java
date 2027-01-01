@@ -1,17 +1,24 @@
 package com.tinsl.nitro;
 
+import com.tinsl.nitro.client.LaunchEnd;
 import com.tinsl.nitro.client.StartupTelemetry;
 import com.tinsl.nitro.client.NitroConfigScreen;
 import com.tinsl.nitro.diagnostics.NitroDiagnostics;
 import com.tinsl.nitro.common.NitroSettings;
+import com.tinsl.nitro.frame.DynamicResolution;
+import com.tinsl.nitro.frame.FrameLoop;
 import com.tinsl.nitro.compat.NitroReport;
+import com.tinsl.nitro.recipes.IngredientItems;
+import com.tinsl.nitro.startup.LogLevels;
 import com.tinsl.zambielib.util.Mods;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -40,9 +47,21 @@ public final class Nitro {
         String version = container.getModInfo().getVersion().toString();
         boolean client = FMLEnvironment.dist.isClient();
         NitroDiagnostics.configure(settings);
+        if (settings.worldLoadFixes) {
+            LogLevels.trim();
+        }
         if (client) {
             com.tinsl.nitro.client.AgentNotice.register(settings);
             NitroConfigScreen.register(container, settings, version);
+            FrameLoop.register(settings);
+            if (settings.classPreload && settings.loaderPatches) {
+                LaunchEnd.register();
+            }
+            modBus.addListener(DynamicResolution::registerShader);
+            if (settings.worldLoadFixes) {
+                NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ServerAboutToStartEvent event) ->
+                    IngredientItems.findAhead(event.getServer().getRecipeManager()));
+            }
             if (settings.startupReport || settings.detailedDiagnostics) {
                 StartupTelemetry.register(settings.startupReport, settings.detailedDiagnostics,
                     () -> report(settings, version));

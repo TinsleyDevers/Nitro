@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,11 +28,11 @@ final class MixinConfigIndexer implements NitroHooks.ConfigIndexer {
     private final Field mixinMapping;      // MixinConfig: Map<String, List<MixinInfo>>
     private final Method getMixinPackage;  // MixinConfig: String getMixinPackage()
     private volatile Snapshot snapshot;
-
     MixinConfigIndexer(Class<?> mixinConfigClass) throws ReflectiveOperationException {
         mixinMapping = mixinConfigClass.getDeclaredField("mixinMapping");
         mixinMapping.setAccessible(true);
         getMixinPackage = mixinConfigClass.getMethod("getMixinPackage");
+        getMixinPackage.setAccessible(true); // the method is public, the class is not
     }
 
     private static final class Snapshot {
@@ -40,6 +41,8 @@ final class MixinConfigIndexer implements NitroHooks.ConfigIndexer {
         final long version;
         final Object[] configs;
         final Map<String, int[]> byTarget = new HashMap<>(1 << 16);
+        /** Classes with a target nested in them. Mixin adds to their list of nested classes. */
+        final Set<String> aroundTarget = new HashSet<>();
         final Map<String, int[]> byPackage = new HashMap<>();
         final List<Object[]> loosePackages = new ArrayList<>(); // {String prefix, Integer index} for prefixes without trailing dot
 
@@ -81,6 +84,25 @@ final class MixinConfigIndexer implements NitroHooks.ConfigIndexer {
             out[i] = s.configs[merged[i]];
         }
         return Arrays.asList(out);
+    }
+
+    @Override
+    public int mixinsOf(String className, long version) {
+        Snapshot s = snapshot;
+        if (s == null || s.version != version || s.size != s.source.size()) {
+            return -1;
+        }
+        for (int i = className.indexOf('.'); i >= 0; i = className.indexOf('.', i + 1)) {
+            if (s.byPackage.containsKey(className.substring(0, i + 1))) {
+                return 2;
+            }
+        }
+        for (Object[] loose : s.loosePackages) {
+            if (className.startsWith((String) loose[0])) {
+                return 2;
+            }
+        }
+        return s.byTarget.containsKey(className) || s.aroundTarget.contains(className) ? 1 : 0;
     }
 
     private static int[] union(int[] a, int[] b) {
@@ -126,6 +148,9 @@ final class MixinConfigIndexer implements NitroHooks.ConfigIndexer {
                 if (mapping != null) {
                     for (String target : mapping.keySet()) {
                         targets.computeIfAbsent(target, k -> new ArrayList<>(2)).add(i);
+                        for (int nested = target.indexOf('$'); nested > 0; nested = target.indexOf('$', nested + 1)) {
+                            n.aroundTarget.add(target.substring(0, nested));
+                        }
                         targetCount++;
                     }
                 }

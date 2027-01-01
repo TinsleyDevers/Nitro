@@ -74,11 +74,11 @@ a switch in `config/nitro.properties`. A Modrinth release is coming soon.
 
 ## Configuration and diagnostics
 
-Open **Mods → Nitro → Config** to change automatic agent attachment, background JEI startup, and
-diagnostics. Changes apply after a restart. JVM overrides are shown and stay read-only in the screen.
+Open **Mods → Nitro → Config** to change automatic agent attachment, background JEI startup,
+models on demand, the HUD cache, dynamic resolution and diagnostics. Changes apply after a restart. JVM overrides are shown and stay read-only in the screen.
 **Copy report** copies the current session's timings and optimization status locally.
 
-**Detailed performance diagnostics** is off by default. Turn it on and restart to see the slowest
+**Detailed diagnostics** is off by default. Turn it on and restart to see the slowest
 resource reload listeners, model event timings, in-world frame intervals, GC pauses, and heap after
 the latest recorded collection. GC details require Java Flight Recorder in the runtime and can arrive
 after a short delay. Frame metrics cover the most recent playable frames and exclude menus and focus
@@ -114,10 +114,19 @@ see the affected keys. Fixes you turned off yourself stay off unless you turn th
 Cancel leaves everything unchanged.
 Nitro does not download a runtime, guess memory limits, change garbage collectors or edit global settings.
 
+On Java 24 and newer the page offers Java arguments in place of the agent, and switching to Java 25 adds
+them too: `-XX:MetaspaceSize=1G -XX:ReservedCodeCacheSize=512M`. Java otherwise stops to collect garbage each
+time the loaded classes or the compiled code outgrow a small limit. On the 470 mod pack they save about a
+second of loading, and the longest freeze in the first half minute in the world was 50 to 80 ms instead of
+240 to 300 ms. On Java 25 `-XX:+UseCompactObjectHeaders` comes with them, which makes every object in memory
+a little smaller. Values you set yourself are kept. A Prism or
+Portal profile that uses the launcher's arguments gets a copy of them, so later changes in the launcher's own
+settings no longer reach it. In other launchers, use **Copy JVM argument**.
+
 | Launcher | Automatic options | Manual options |
 | --- | --- | --- |
-| Portal and Prism | Use an installed Java 25 on Java 21-23. Append an agent fallback to existing per-instance Java arguments. | If arguments are inherited, copy the argument into Edit > Settings > Java with your existing flags. |
-| CurseForge | Append the agent fallback to a recognized minecraftinstance.json javaArgsOverride field. | Use Profile Options > Additional Arguments for other layouts. Select Java separately. |
+| Portal and Prism | Use an installed Java 25 on Java 21-23. Add Java arguments for a faster start. Append an agent fallback to existing per-instance Java arguments. | If arguments are inherited, copy the argument into Edit > Settings > Java with your existing flags. |
+| CurseForge | Append the agent fallback to a recognized minecraftinstance.json javaArgsOverride field, and the faster arguments when that field has some already. | Use Profile Options > Additional Arguments for other layouts. Select Java separately. |
 | Modrinth and other launchers | Enable Nitro's own automatic attachment and restore supported Nitro performance defaults. | Use Copy JVM argument or Copy Java 25 path in the instance's Java settings. Nitro leaves shared databases untouched. |
 
 The agent normally attaches automatically. The fallback is offered only when attachment failed.
@@ -138,7 +147,7 @@ Minecraft's launcher chooses Java before Nitro loads. With Prism closed, Nitro c
 installed Java 25 for a single profile and save a backup of that profile's settings:
 
 ```text
-java -jar nitro-1.5.0.jar --configure-prism "path to the Prism instance folder"
+java -jar nitro-1.6.0.jar --configure-prism "path to the Prism instance folder"
 ```
 
 Pass the folder containing `instance.cfg` and `mmc-pack.json`. Run the command with Java 21 or
@@ -199,12 +208,15 @@ when it is not, so "is this mod doing anything on my pack" is one search in the 
    for its activity stack and looks opcode names up with reflection over `Opcodes` each time
    (~5 CPU-seconds). Patched to a cached table.
 4. **Mixin config scan.** Every class load asks all 600+ mixin configs "do you target this class".
-   A target index answers it; the original loops run over the few configs that can say yes.
+   A target index answers it; the original loops run over the few configs that can say yes. Up to
+   1.5.0 this failed on every class without saying so, and Mixin went on asking all of them. A part of
+   Nitro that fails like that is in the log now.
 5. **Secure Jar Handler resource lookups.** A resource outside any known package (native library
    folders, `META-INF/services`, root files) is searched by probing all ~1160 module jars. WaterMedia's
    JavaCPP bootstrap alone did hundreds of such lookups (13 s in one constructor). A per-layer jar
    directory index (built once from the zip central directories, ~100 ms) narrows each lookup to the
-   jars that contain the directory. Fallback to full probing for anything that cannot be indexed.
+   jars that contain the directory, or for a file outside any directory, such as a mixin config, to the jars
+   that have one of that name. Fallback to full probing for anything that cannot be indexed.
    With or without the agent, WaterMedia's FFmpeg load (about 10 s) also runs on a background
    thread now (`asyncWaterMedia`) instead of holding up the end of mod construction; any WaterMedia
    call that needs FFmpeg waits for it.
@@ -232,7 +244,54 @@ All six are applied through `java.lang.instrument` retransformation from Nitro's
 transformation service, i.e. before the game module layer exists, and all six need the agent. Class shapes are unchanged;
 only method bodies are swapped for delegations to hook classes on the bootstrap class path.
 
+**Mod jars opened in parallel (1.6.0).** FML opens the jars in the mods folder one after another.
+Nitro opens all of them on up to eight threads, most of it while the startup agent is still loading, and
+hands each one over when its turn comes. FML still picks the jars and their order, and a jar that will not
+open goes back to FML so its error message is the usual one. Jars inside of jars are opened along with them.
+FML gets the first one when the last one is open: Java's file systems for jars are not safe to read while
+another thread adds one. The gain is largest on the first launch after a reboot, when nothing is in the disk
+cache. This one needs the agent too.
+
+**Mixin reads ahead (1.6.0).** Before the first class of the game can load, Mixin reads every mixin and
+every class one is meant for, 10,000 files one after another. Several threads read them ahead of it now.
+
+**Classes of the last launch (1.6.0).** Most of a launch happens on one thread, and much of that is loading
+classes. Nitro keeps a list of the classes a launch used (`.nitro/class-list.gz`) and loads them on idle
+cores the next time (`classPreload`). Only classes without mixins, and only once everything they extend
+is there, so that these threads never wait for the game or the other way round. Loading a class does not
+run any of its code.
+
+**Java 24 and newer (1.6.0).** The split-package check of item 2 came back in another form in newer
+versions of Java, and is replaced there as well. Connector opened every jar once more to see if it is a
+Fabric mod; it gets the answer from the first time.
+
 ### Launch: resource reload
+
+**Models on demand (1.6.0).** ModernFix can bake a model when it is first shown instead of baking
+all of them at startup, but leaves that off. Nitro turns it on (`lazyModels`) unless
+`modernfix-mixins.properties` says otherwise. Mods that expect every model to exist up front can
+end up with missing ones; if that happens, set `lazyModels=false`.
+
+**One bake per model (1.6.0).** For packs that do load every model: each block state is registered
+as its own model, 4.77 million of them on a 470-mod pack, though states of one block often share a model
+object. Minecraft baked, resolved and collected dependencies for every one. Nitro does it once per
+object (`fastModels`). Matching variants such as `facing=north,open=true` to block states is
+arithmetic now rather than a test of every state against every variant, and Athena's per-block
+lookup is no longer repeated for each state of the block.
+
+**Voxel shapes (1.6.0).** Merging boxes into one shape walks every voxel through three nested
+callbacks, and mods with detailed blocks build thousands of such shapes while registering. Nitro
+merges a row of up to 64 voxels with one bit operation (`fastShapes`): 3.6 times faster on a set of
+random shapes, with the same result.
+
+**Scans over every block and item (1.6.0).** Some mods go through the whole registry or all 4.35 million block
+states while the loading screen waits. MoreCulling's shapes are marked as out of date with one counter instead
+of a visit to each state, Moonlight tells names without a color apart before it tries all colors on them, the
+Create submarine mod asks each block once whether it glows, and Resourceful Lib's block outlines are worked out
+next to the rest. Easy Anvils, Easy Magic, Visual Workbench and Diagonal Blocks skip the other states of a block
+they have nothing to do with. Moonlight's generated resource packs use all cores, and FancyMenu's intro and
+ExtraSounds' list are read ahead. Moonlight could also mix up a generated tag for blocks with the one for items,
+which made Every Compat's beams count as planks in some launches; they are kept apart now.
 
 7. **Resource misses.** Every mod jar is a resource pack; a lookup for a file that does not exist
    asks every pack owning the namespace and each probes a zip file system. Nitro answers misses from
@@ -257,6 +316,52 @@ only method bodies are swapped for delegations to hook classes on the bootstrap 
 13. **ModernFix attribute interning** hashed every Puffish Attributes template (base value NaN) into
     one bucket where nothing is ever equal: quadratic, 4.5 s of the serial setup chain. NaN
     templates hash by identity now (they were never de-duplicated anyway).
+
+### In game
+
+**Leaves inside trees (1.6.0).** A leaf face with two or more leaves in front of it is left out of
+the chunk mesh (`leafCulling`), in vanilla and Sodium alike. Two layers stay, so trees do not look
+hollow. Off when MoreCulling or Cull Leaves is installed.
+
+**The HUD as a picture (1.6.0).** With many mods adding bars, maps and tooltips, the HUD can cost more
+than the world. It is drawn 60 times per second (`hudRefreshRate`) and the picture reused in the
+frames between. The crosshair, camera overlays and any layer Nitro sees blending with the world are
+still drawn every frame (`hudCache`). Only matters above about 80 FPS.
+
+**Shadows for more than one frame (1.6.0).** For its shadows a shader pack draws the world a second time
+from the sun, mobs and your own character included. With Iris, Nitro does that at most 90 times per second
+(`shadowRefreshRate`) and uses the picture for the frames between. It moves along with the camera, so
+shadows of the ground stay exactly where they are; the shadow of something that moves can be one refresh
+late. 30 to 45 helps a PC where shadows take most of a frame. Packs whose coloured block light spreads
+with each shadow pass keep drawing it in every frame.
+
+**Mobs and machines behind walls (1.6.0).** A background thread follows lines through the blocks to
+each mob and block entity, and hidden ones are not drawn (`hiddenEntities`). Off when Entity Culling
+is installed.
+
+**Particles (1.6.0).** Light is looked up once per tick instead of once per frame, and particles in
+empty air skip the search for blocks (`fastParticles`). Off when Particle Core is installed.
+
+**Frame pacing (1.6.0).** An FPS limit ends each frame on time instead of a few milliseconds off
+(`preciseLimiter`). In the background the game draws 30 FPS (`backgroundFps`), and without ModernFix
+worker threads give way to the render thread (`workerPriority`). The inventory opens on the next frame
+instead of the next tick (`instantInventory`), and screenshots no longer stop the game
+(`asyncScreenshots`).
+
+**Dynamic resolution (1.6.0, off by default).** While the graphics card cannot reach
+`dynamicResolutionFps`, the world is drawn with fewer pixels and sharpened back to full size. The hand,
+HUD and menus stay at full size. Not used with shader packs or Fabulous graphics.
+
+**Shader packs that crash (1.6.0).** If the game dies while Iris is loading a shader pack, the next
+start has shaders off instead of crashing again (`shaderCrashGuard`). The pack stays selected.
+
+**Checked on your PC.** After half a minute in a world Nitro compares frame times with `hudCache`,
+`shadowRefreshRate`, `hiddenEntities` and `fastParticles` on and off for a few seconds each. One that makes frames slower is
+turned off until the next start; the log has the numbers (`selfCheck`). `/nitro benchmark` measures 20
+seconds and says whether the processor or the graphics card is the limit, `/nitro benchmark compare`
+does it with those features on and off in turns.
+
+Terrain itself is left to Sodium, which Nitro runs next to.
 
 ### World join (client and dedicated server)
 
@@ -296,7 +401,42 @@ only method bodies are swapped for delegations to hook classes on the bootstrap 
     query throws, the mob never spawns and the server retries every tick with a stack trace each
     time (600 per few minutes here). Such early queries now answer with an empty stack, which is
     what the mob holds at that moment.
-22. **(Experimental, off)** parallel recipe decoding: no measured gain on this pack.
+22. **Creative tabs built three times per join (1.6.0).** ComputerCraft builds all of them when the
+    server starts so that scripts can ask which tabs an item is in, JEI builds them for its list, and
+    Copycats+ builds them again because ComputerCraft left them marked as the server's. ComputerCraft's
+    build now waits until a script asks. Every Compat made each build slow: all of its block sets did
+    their work for every tab in the pack and threw it away for all but one. They only run for their own
+    tab now.
+23. **Composter Compatibilities (1.6.0)** went through every recipe once per compostable item, 13,000
+    times here. Recipes are sorted by result once.
+24. **Unlocking recipes (1.6.0).** Every recipe has an advancement waiting for it, and each unlocked
+    recipe asked all of them. Quark unlocks all recipes for a new player, which froze the server for
+    about four seconds. Only the advancements waiting for that recipe are asked now.
+25. **Registration from several threads (1.6.0).** Mods fill the dispenser, fire and item property
+    tables during parallel setup without waiting for each other, which can lose entries or crash. They
+    take turns now (`safeRegistries`).
+26. **KubeJS (1.6.0)** reads every recipe a second time for its scripts. All cores read them together:
+    55,000 recipes in 0.3 s.
+27. **Sawmill (1.6.0)** worked out which items can be made from wood by going through all recipes until
+    nothing changed any more. Following each recipe from its ingredients takes one pass.
+28. **Work the server does not have to wait for (1.6.0).** Composter Compatibilities' list of what can be
+    composted and Zeta's sorting of all recipes by ingredient held up the first tick. Both run next to the
+    server now; the result is handed over on the server thread, and everything that needs it waits for it.
+29. **One pass instead of many (1.6.0).** FramedBlocks looks at a block's type before its shape, Field
+    Guide finds entries by name instead of comparing every name, Chisels & Bits keeps its list of all
+    blocks, and Sable's properties are applied on all cores.
+30. **Registries (1.6.0).** Minecraft looks through all packs for biomes, then for structures, and so on. The
+    searches run at the same time; loading stays in order.
+31. **Packets in single-player (1.6.0).** NeoForge writes each packet out to measure it and cuts large ones up,
+    which a real connection needs. Single-player packets never leave the game and go straight through.
+32. **While the world opens (1.6.0)**, the creative tabs JEI needs are filled once in the background, and
+    Iris prepares the shader pack for the dimension you are in.
+33. **World data read ahead (1.6.0).** Recipes, advancements, loot tables, tags and data maps are found and read
+    by all cores while Minecraft is still loading registries, each in its turn, and loot tables are decoded on
+    several threads. Which file wins and the order of the results stay the same.
+34. **Ingredients (1.6.0).** The recipe book asks every ingredient which items fit it, just before the world
+    appears. Idle cores do that while the server starts, and the answers are kept as usual.
+35. **(Experimental, off)** parallel recipe decoding: no measured gain on this pack.
 
 ## Measured (same PC, same launcher, same 1017 mods)
 
@@ -332,6 +472,24 @@ not reachable by a mod on this pack: after all patches the launch is ~14 s of ja
 discovery, ~15 s of bootstrap class loading, ~38 s of the mods' own constructors and setup, ~28 s
 of resource reload and ~15 s of the final apply, and the middle three are the mods' own code.
 
+### 1.5.0 and 1.6.0
+
+A later pack with about 470 jars in the mods folder, on Java 25 with 16 GB of memory and a shader pack. 1.5.0
+was launched once, the others are averages of four and two launches right after one another.
+
+| | 1.5.0 | 1.6.0 | 1.6.0 after Optimize |
+|---|---|---|---|
+| Start to usable menu | 132 s | 35 s | 34 s |
+| Menu to playable world | 99 s | 15 s | 14 s |
+| Together | 3:51 | 0:50 | 0:48 |
+| FPS standing in the world | 201 | 227 | 228 |
+
+The first launch after doing something else with the PC takes up to 10 seconds longer, because the files have
+to come from the disk again. Much of the difference at startup is `lazyModels`, so a pack that already had
+ModernFix's dynamic resources on gains less there. The FPS depend on what is on screen. In the world Nitro
+measured 2.5 ms per frame with the HUD cache and 3.0 ms without, and 2.5 ms with shadows used for more than
+one frame and 3.1 ms without.
+
 ## World generation and tick lag (measured, not yet fixed)
 
 Profiling a world join and a dedicated-server boot on this pack shows where the server thread and
@@ -363,6 +521,28 @@ the CPU go while chunks generate:
 |---|---|---|
 | `resolverPatch` | true | JDK module-resolver hot patches (makeGraph, checkExportSuppliers) |
 | `loaderPatches` | true | Mixin opcode table, Mixin config index, SecureJarHandler directory index |
+| `classPreload` | true | load the classes the last launch used on idle cores, ahead of the game (needs `loaderPatches`) |
+| `parallelJars` | true | open the mods folder's jars on several threads (part of `loaderPatches`) |
+| `lazyModels` | true | switch on ModernFix's dynamic resources unless its own config sets it |
+| `fastModels` | true | bake each blockstate model once, look up variant states directly |
+| `fastShapes` | true | merge voxel shapes 64 voxels at a time |
+| `leafCulling` | true | skip leaf faces behind two or more leaves |
+| `hudCache` | true | reuse the HUD's picture between redraws |
+| `hudRefreshRate` | 60 | HUD redraws per second |
+| `shadowRefreshRate` | 90 | shadow redraws per second with an Iris shader pack; 0 draws them in every frame |
+| `hiddenEntities` | true | do not draw mobs and block entities behind solid blocks |
+| `fastParticles` | true | particle light once per tick, no collision search in empty air |
+| `preciseLimiter` | true | end frames on time when an FPS limit is set |
+| `backgroundFps` | 30 | highest FPS while another window has focus, 0 = no limit |
+| `workerPriority` | true | background threads give way to the render thread (without ModernFix) |
+| `instantInventory` | true | open the inventory on the next frame |
+| `asyncScreenshots` | true | take screenshots without stopping the game |
+| `dynamicResolution` | false | draw the world smaller while the graphics card cannot keep up |
+| `dynamicResolutionFps` | 60 | FPS `dynamicResolution` aims for |
+| `dynamicResolutionMinimum` | 50 | smallest world size in percent of the window's width |
+| `selfCheck` | true | measure the switchable features in the world, turn off what is slower |
+| `shaderCrashGuard` | true | start with shaders off after a crash while a pack was loading |
+| `safeRegistries` | true | mods register dispenser, fire and item property entries one at a time |
 | `asyncJei` | true | JEI startup off the render thread (only for the tested JEI build) |
 | `asyncJeiPriority` | 3 | thread priority of the JEI startup thread (1-10) |
 | `parallelRecipes` | false | experimental parallel recipe JSON decoding |
@@ -375,10 +555,10 @@ the CPU go while chunks generate:
 | `modelLocationCache` | true | share the model universe between the two model events / Puzzles Lib |
 | `jaopcaRemapFix` | true | direct lookups instead of a registry walk |
 | `lazyCullingShapes` | true | MoreCulling culling shapes computed on first use |
-| `worldLoadFixes` | true | Sable once per data pack load, Hexerei pre-filter, Farmer's Delight ingredient cache, Relics tab scan, MEGA Cells index |
+| `worldLoadFixes` | true | Sable once per data pack load, Hexerei pre-filter, Farmer's Delight ingredient cache, Relics tab scan, MEGA Cells index, Every Compat and ComputerCraft creative tabs, Composter Compatibilities, recipe unlocks, KubeJS, Sawmill, Zeta, FramedBlocks, Field Guide, Chisels & Bits, registry loading, single-player packets, recipes, tags and loot tables read ahead, creative tabs and shaders ahead of time |
 | `spawnFixes` | true | empty stack for equipment queries during mob construction |
 | `experimentalClassCache` | false | experimental: keep transformed class bytes in `.nitro/classcache` and reuse them while mods and configs are unchanged; can mis-patch packs whose mixin plugins track state (see item 6) |
-| `compatFixes` | true | load-order fix for Create Ore Excavation's KubeJS plugin |
+| `compatFixes` | true | load-order fix for Create Ore Excavation's KubeJS plugin; faster startup scans in Moonlight, Every Compat, Resourceful Lib, ExtraSounds, Easy Anvils, Easy Magic, Visual Workbench, Diagonal Blocks and the Create submarine mod |
 | `pathfindThreads` | 0 | cap Moog's Paths' background path-finding pool (0 = the mod's max(2, cores/4)); suggested 1 on a small dedicated server |
 | `startupReport` | true | log readiness milestones and the fix table |
 | `detailedDiagnostics` | false | time reload listeners and model events, and record playable frame and GC measurements |
@@ -438,6 +618,9 @@ it embeds.
 ## License
 
 Nitro is released under the [MIT License](LICENSE).
+
+Opening jars in parallel, turning on ModernFix's dynamic resources and speeding up shape merging were
+prompted by [SwiftBoot](https://github.com/Coldobird/swiftboot). The code here is Nitro's own.
 
 ## Layout
 

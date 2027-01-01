@@ -131,11 +131,84 @@ public final class ModTargets {
             "[0.5,1.0)", NONE, List.of("createRecipes")));
         TARGETS.put("relics", soft("relics", "it.hurts.sskirillss.relics.init.RelicsCreativeTabs",
             "[0.12,1.0)", NONE, List.of("fillCreativeTabs")));
+        // The second insertion call in the method is singled out by position, so other versions are left alone.
+        TARGETS.put("everycomp.entries", hard("everycomp", "net.mehvahdjukaar.every_compat.api.AbstractSimpleEntrySet",
+            "[1.21-2.11,1.21-2.12)", NONE, List.of("registerItemsToExistingTabs", "getTab")));
+        TARGETS.put("everycomp.tabs", hard("everycomp", "net.mehvahdjukaar.every_compat.EveryCompat",
+            "[1.21-2.11,1.21-2.12)", NONE, List.of("registerItemsToTabs", "forAllModules")));
+        TARGETS.put("everycomp.modules", soft("everycomp", "net.mehvahdjukaar.every_compat.api.CompatModule",
+            "[1.21-2.11,1.21-2.12)", NONE, List.of("getDedicatedTab")));
+        TARGETS.put("moonlight.tabEvent", soft("moonlight",
+            "net.mehvahdjukaar.moonlight.api.platform.platform.RegHelperImpl$ItemToTabEventImpl", MOONLIGHT, List.of("event"), NONE));
+        TARGETS.put("computercraft.tabs", soft("computercraft", "dan200.computercraft.shared.CommonHooks",
+            "[1.113,2.0)", NONE, List.of("onServerStarted")));
+        TARGETS.put("computercraft.itemGroups", soft("computercraft", "dan200.computercraft.shared.details.ItemDetails",
+            "[1.113,2.0)", NONE, List.of("getItemGroups")));
+        TARGETS.put("composter", hard("composter_compat", "com.fdimo.compostercompat.CommonClass",
+            "[2.0,2.1)", List.of("COMPOSTER_CACHE"), List.of("populateComposterCache", "getRecipeResult", "isMeatLike", "matchesAnyKeyword",
+            "rebuildComposterMap", "getCompostChance", "setCompostChance", "removeCompostChance")));
+        TARGETS.put("sawmill.save", hard("sawmill", "net.mehvahdjukaar.sawmill.SawmillRecipeGenerator",
+            "[1.21-1.9,1.21-2.0)", NONE, List.of("saveRecipesToPack")));
+        TARGETS.put("sawmill.costs", hard("sawmill", "net.mehvahdjukaar.sawmill.SawmillRecipeGenerator",
+            "[1.21-1.9,1.21-2.0)", NONE, List.of("createIngredientList", "removeUnNeded", "getIngItems", "getPrimitiveCostRecursive")));
+        TARGETS.put("kubejs.recipes", hard("kubejs", "dev.latvian.mods.kubejs.recipe.RecipesKubeEvent",
+            "[2101.7,2101.8)", List.of("originalRecipes", "takenIds"), List.of("discoverRecipes", "parseOriginalRecipe", "getRecipeFunction")));
+        TARGETS.put("chiselsandbits.blocks", soft("scena",
+            "com.communi.suggestu.scena.forge.platform.registry.delegates.ForgeRegistryPlatformDelegate",
+            "[21.1,21.2)", List.of("delegate"), List.of("getValues")));
+        TARGETS.put("resourcefullib.outlines", soft("resourcefullib", "com.teamresourceful.resourcefullib.client.highlights.HighlightHandler",
+            "[3.0,3.1)", List.of("STATE_CACHE", "BOX_CACHE"), List.of("apply", "onBlockHighlight")));
+        TARGETS.put("framedblocks.rotators", soft("framedblocks", "xfacthd.framedblocks.common.data.camo.block.rotator.BlockCamoRotators",
+            "[10.6,10.7)", List.of("ROTATORS"), List.of("reloadSync", "addIfPropPresent")));
+        TARGETS.put("fieldguide.search", hard("fieldguide", "com.evandev.fieldguide.server.ServerFieldGuideManager",
+            "[1.23,1.24)", List.of("resolvedCategoryEntries", "canonicalIdCache"), List.of("resolveAllCategories", "findCanonicalEntryId")));
+        TARGETS.put("sawmill.order", hard("sawmill", "net.mehvahdjukaar.sawmill.RecipeSorter",
+            "[1.21-1.9,1.21-2.0)", NONE, List.of("sendOrderToClient", "refreshIfNeeded", "sort")));
+        TARGETS.put("create.recipes", hard("create", "com.simibubi.create.foundation.data.RuntimeDataGenerator",
+            "[6.0,6.1)", NONE, List.of("cuttingRecipes")));
+        TARGETS.put("zeta.crawl", soft("zeta", "org.violetmoon.zeta.util.handler.RecipeCrawlHandler",
+            "[1.1,1.2)", List.of("needsCrawl"), List.of("digest", "clear", "onTick", "fire")));
+        TARGETS.put("everycomp.patterns", soft("everycomp", "net.mehvahdjukaar.every_compat.misc.HardcodedBlockType$PendingBlockInfo",
+            "[1.21-2.11,1.21-2.12)", NONE, List.of("isForSupportedModId", "isForBlockName")));
+        TARGETS.put("moonlight.pool", soft("moonlight", "net.mehvahdjukaar.moonlight.api.resources.pack.DynamicResourcesProvider",
+            MOONLIGHT, List.of("EXECUTOR_SERVICE"), List.of("reload", "runGenerationPipeline")));
+        TARGETS.put("moonlight.together", soft("moonlight", "net.mehvahdjukaar.moonlight.core.pack.DynamicResourcesInternals",
+            MOONLIGHT, NONE, List.of("lambda$init$2")));
+        TARGETS.put("moonlight.tags", soft("moonlight", "net.mehvahdjukaar.moonlight.api.resources.pack.ResourceSink",
+            MOONLIGHT, List.of("tags"), List.of("addTag", "acceptSinks")));
+        TARGETS.put("moonlight.colors", soft("moonlight", "net.mehvahdjukaar.moonlight.core.set.BlocksColorInternal",
+            MOONLIGHT, NONE, List.of("scanRegistryAndDetectSets")));
+        TARGETS.put("moonlight.text", soft("moonlight", "net.mehvahdjukaar.moonlight.api.resources.BlockTypeResTransformer",
+            MOONLIGHT, NONE, List.of("replaceFullGenericType")));
+        TARGETS.put("everycomp.generation", hard("everycomp", "net.mehvahdjukaar.every_compat.dynamicpack.ClientDynamicResourcesHandler",
+            "[1.21-2.11,1.21-2.12)", NONE, List.of("regenerateDynamicAssets")));
+        TARGETS.put("fancymenu.intro", soft("fancymenu", "de.keksuccino.fancymenu.util.resource.ResourceHandler",
+            "[3.7,3.10)", List.of("resources"), List.of("releaseAll")));
+        TARGETS.put("vortex.glow", hard("create_submarine", "com.maxenonyme.vortexengine.light.GlowDefinitions",
+            "[3.4,3.5)", NONE, List.of("apply", "automatic")));
+        TARGETS.put("iris.loading", soft("iris", "net.irisshaders.iris.pipeline.transform.TransformPatcher",
+            "[1.8,1.9)", NONE, List.of("transform")));
         TARGETS.put("sable", soft("sable", "dev.ryanhcode.sable.physics.config.block_properties.PhysicsBlockPropertiesDefinitionLoader",
-            "[2.0,3.0)", NONE, List.of("apply", "applyAll")));
+            "[2.0,3.0)", NONE, List.of("apply", "applyAll", "applyToBlocks")));
+        TARGETS.put("sable.packet", soft("sable", "dev.ryanhcode.sable.network.packets.tcp.ClientboundPhysicsPropertyPacket",
+            "[2.0,3.0)", NONE, List.of("handle")));
+        TARGETS.put("iris.shadows", hard("iris", "net.irisshaders.iris.shadows.ShadowRenderer",
+            "[1.8,1.9)", List.of("packHasVoxelization"), List.of("createShadowModelView", "createShadowFrustum", "renderShadows")));
+        TARGETS.put("iris.pipeline", hard("iris", "net.irisshaders.iris.pipeline.PipelineManager",
+            "[1.8,1.9)", List.of("pipelinesPerDimension"), List.of("preparePipeline", "destroyPipeline")));
+        TARGETS.put("extrasounds", soft("extrasounds", "dev.arbor.extrasoundsnext.mapping.SoundPackLoader", "[1.5,2.0)",
+            List.of("CACHE_PATH_FILE"), List.of("init")));
         TARGETS.put("moreculling", soft("moreculling", "", "[1.0,2.0)", NONE, NONE));
+        TARGETS.put("athena", soft("athena", "earth.terrarium.athena.impl.loading.AthenaResourceLoader", "[4.0,5.0)",
+            NONE, List.of("getData", "setGetter", "reload")));
         TARGETS.put("puzzleslib", soft("puzzleslib", "fuzs.puzzleslib.neoforge.impl.client.event.NeoForgeClientEventInvokers",
             "[21.1,21.2)", NONE, List.of("getTopLevelModelLocations")));
+        for (String mod : List.of("easyanvils", "easymagic", "visualworkbench")) {
+            TARGETS.put(mod + ".models", hard(mod, "fuzs." + mod + ".client.handler.BlockModelHandler", "[21.1,21.2)",
+                List.of("MODEL_LOCATIONS"), List.of("onModifyUnbakedModel")));
+        }
+        TARGETS.put("diagonalblocks.models", hard("diagonalblocks", "fuzs.diagonalblocks.client.handler.DiagonalModelHandler",
+            "[21.1,21.2)", List.of("BASE_BLOCKS_BY_DIAGONAL_LOCATION"), List.of("onModifyUnbakedModel")));
         TARGETS.put("snowrealmagic.modelMetadata", hard("snowrealmagic", "snownee.snow.util.ClientProxy",
             "[12.2.5+neoforge]", NONE, List.of("lambda$onInitializeClient$5")));
         TARGETS.put("c2me", soft("c2me_fixes_worldgen_threading_issues",
@@ -158,6 +231,8 @@ public final class ModTargets {
         TARGETS.put("industrialModels", hard("industrialforegoing",
             "com.buuz135.industrial.module.ModuleTransportStorage", "[1.21-3.6.39]",
             NONE, List.of("modifyBakingResult")));
+        TARGETS.put("displayDelightModels", hard("displaydelight", "com.jkvin114.displaydelight.client.renderer.ClientEvents",
+            "[1.7.0]", NONE, List.of("onModifyBakingResult")));
         TARGETS.put("trmtModels", hard("trmt", "milkucha.trmt.client.TRMTNeoForgeClient", "[0.5.1-1.21.1-neoforge]",
             NONE, List.of("onModifyBakingResult")));
 

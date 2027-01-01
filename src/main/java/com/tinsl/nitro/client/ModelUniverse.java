@@ -1,10 +1,18 @@
 package com.tinsl.nitro.client;
 
 import com.tinsl.nitro.Nitro;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.Util;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 
+import java.util.Map;
 import java.util.Collections;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * The set of every top-level model location of the current resource reload, as computed by
@@ -20,7 +28,58 @@ public final class ModelUniverse {
     private static long puzzlesGeneration = -1;
     private static Set<ModelResourceLocation> puzzlesLocations;
 
+    private static CompletableFuture<ModelLocations> prepared;
+    private static ResourceManager itemModelsFrom;
+    private static CompletableFuture<Map<ResourceLocation, Resource>> itemModels;
+
     private ModelUniverse() {}
+
+    /** Starts on the list while the reload is still busy with other things. */
+    public static void prepare(ResourceManager resources) {
+        CompletableFuture<ModelLocations> work = CompletableFuture.supplyAsync(() -> {
+            long start = System.nanoTime();
+            ModelLocations models = ModelLocations.ofRegistries();
+            Nitro.LOGGER.info("Nitro: listed the {} models of all blocks and items in {} ms", models.size(),
+                (System.nanoTime() - start) / 1_000_000L);
+            return models;
+        }, Util.backgroundExecutor());
+        CompletableFuture<Map<ResourceLocation, Resource>> items = CompletableFuture.supplyAsync(
+            () -> FileToIdConverter.json("models/item").listMatchingResources(resources), Util.backgroundExecutor());
+        synchronized (LOCK) {
+            prepared = work;
+            itemModelsFrom = resources;
+            itemModels = items;
+        }
+    }
+
+    /** @return the files below models/item, null if they have not been looked up in these resources */
+    public static Map<ResourceLocation, Resource> takeItemModels(ResourceManager resources) {
+        CompletableFuture<Map<ResourceLocation, Resource>> work;
+        synchronized (LOCK) {
+            work = itemModelsFrom == resources ? itemModels : null;
+            itemModels = null;
+            itemModelsFrom = null;
+        }
+        return work == null ? null : work.exceptionally(failure -> null).join();
+    }
+
+    /** @return the list for the current reload to add to and publish, null if it could not be made */
+    public static ModelLocations takePrepared() {
+        CompletableFuture<ModelLocations> work;
+        synchronized (LOCK) {
+            work = prepared;
+            prepared = null;
+        }
+        if (work == null) {
+            return null;
+        }
+        try {
+            return work.join();
+        } catch (CompletionException e) {
+            Nitro.LOGGER.warn("Nitro: could not list the models ahead of time, ModernFix does it", e.getCause());
+            return null;
+        }
+    }
 
     public static void publish(Set<ModelResourceLocation> locs, Set<String> ns) {
         synchronized (LOCK) {
@@ -82,6 +141,7 @@ public final class ModelUniverse {
             if (puzzlesGeneration == completedGeneration) {
                 puzzlesGeneration = -1;
                 puzzlesLocations = null;
+                PuzzlesModelView.release();
             }
         }
     }

@@ -2,6 +2,7 @@ package com.tinsl.nitro.mixin;
 
 import com.tinsl.nitro.common.NitroSettings;
 import com.tinsl.nitro.compat.ModTargets;
+import com.tinsl.nitro.shaders.ShaderCrashGuard;
 import net.neoforged.fml.loading.FMLPaths;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -47,6 +48,9 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage) {
         recordLayerPause();
         settings = NitroSettings.load(FMLPaths.GAMEDIR.get());
+        if (settings.shaderCrashGuard && ModTargets.present("iris")) {
+            ShaderCrashGuard.check(FMLPaths.GAMEDIR.get());
+        }
         ModTargets.configure(settings.strictVersions, settings.jeiVersions);
         String jeiRival = settings.asyncJei ? ModTargets.conflictFor("asyncJei") : null;
         if (jeiRival != null) {
@@ -79,6 +83,27 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
                 return jeiActive && settings.jeiSearchReuse;
             }
             return jeiActive && (!mixinClassName.endsWith("TimingMixin") || settings.detailedDiagnostics);
+        }
+        if (mixinClassName.endsWith("LeafCullingMixin")) {
+            return settings.leafCulling && !ModTargets.present("moreculling") && !ModTargets.present("cullleaves");
+        }
+        if (mixinClassName.contains(".shapes.")) {
+            return settings.fastShapes;
+        }
+        if (mixinClassName.endsWith("AthenaLookupMixin")) {
+            return ModTargets.check("athena", settings.fastModels).active();
+        }
+        if (mixinClassName.contains(".models.")) {
+            return settings.fastModels;
+        }
+        if (mixinClassName.contains(".extrasounds.")) {
+            return ModTargets.check("extrasounds", settings.compatFixes).active();
+        }
+        if (mixinClassName.contains(".data.")) {
+            return settings.worldLoadFixes;
+        }
+        if (mixinClassName.endsWith(".ListTogetherMixin")) {
+            return settings.worldLoadFixes;
         }
         if (mixinClassName.contains(".registry.")) {
             return settings.compatFixes;
@@ -113,6 +138,13 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".resources.")) {
             return settings.resourceIndex || settings.directoryPackCache;
         }
+        if (mixinClassName.endsWith(".BlockReplacementsMixin")) {
+            String mod = targetClassName.split("\\.")[1];
+            return ModTargets.check(mod + ".models", settings.compatFixes).active();
+        }
+        if (mixinClassName.endsWith(".DiagonalModelsMixin")) {
+            return ModTargets.check("diagonalblocks.models", settings.compatFixes).active();
+        }
         if (mixinClassName.contains(".puzzles.")) {
             return ModTargets.check("puzzleslib", true).active();
         }
@@ -143,8 +175,114 @@ public final class NitroMixinPlugin implements IMixinConfigPlugin {
             return ModTargets.check("modernfix.modelVisibility", !settings.modelVisibility.isEmpty()
                 || settings.compatFixes).active();
         }
+        if (mixinClassName.contains(".frame.")) {
+            return switch (mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1)) {
+                case "FrameLimiterMixin" -> settings.preciseLimiter;
+                case "BackgroundFpsMixin" -> settings.backgroundFps > 0 && !ModTargets.present("dynamic_fps");
+                case "WorkerPriorityMixin" -> settings.workerPriority && !ModTargets.present("modernfix");
+                case "InstantInventoryMixin" -> settings.instantInventory;
+                case "ScreenshotMixin" -> settings.asyncScreenshots;
+                case "ViewportMixin", "WorldScaleMixin" -> settings.dynamicResolution;
+                case "MainTargetMixin" -> settings.hudCache || settings.dynamicResolution;
+                default -> settings.hudCache;
+            };
+        }
+        if (mixinClassName.contains(".culling.")) {
+            return settings.hiddenEntities && !ModTargets.present("entityculling");
+        }
+        if (mixinClassName.contains(".particle.")) {
+            return settings.fastParticles && !ModTargets.present("particle_core");
+        }
+        if (mixinClassName.contains(".safety.")) {
+            return settings.safeRegistries;
+        }
+        if (mixinClassName.endsWith(".KeepPipelineMixin")) {
+            return ModTargets.check("iris.pipeline", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.endsWith("ShadowsMixin")) {
+            return ModTargets.check("iris.shadows", settings.shadowRefreshRate > 0).active();
+        }
+        if (mixinClassName.contains(".shaders.")) {
+            return ModTargets.check("iris.loading", settings.shaderCrashGuard).active();
+        }
+        if (mixinClassName.contains(".unlock.")) {
+            return settings.worldLoadFixes;
+        }
+        if (mixinClassName.contains(".composter.")) {
+            return ModTargets.check("composter", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".resourcefullib.")) {
+            return ModTargets.check("resourcefullib.outlines", settings.compatFixes).active();
+        }
+        if (mixinClassName.contains(".framedblocks.")) {
+            return ModTargets.check("framedblocks.rotators", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".network.")) {
+            return settings.worldLoadFixes;
+        }
+        if (mixinClassName.contains(".fieldguide.")) {
+            return ModTargets.check("fieldguide.search", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".chiselsandbits.")) {
+            return ModTargets.check("chiselsandbits.blocks", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".kubejs.")) {
+            return ModTargets.check("kubejs.recipes", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.endsWith(".SawmillCostMixin")) {
+            return ModTargets.check("sawmill.costs", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".sawmill.")) {
+            return ModTargets.check(mixinClassName.endsWith("SawmillSaveMixin") ? "sawmill.save" : "sawmill.order",
+                settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".create.")) {
+            return ModTargets.check("create.recipes", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".zeta.")) {
+            return ModTargets.check("zeta.crawl", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".everycomp.")) {
+            return ModTargets.check("everycomp.patterns", settings.compatFixes).active();
+        }
+        if (mixinClassName.endsWith(".WorldWarmupMixin") || mixinClassName.endsWith(".TabsReadyMixin")) {
+            return settings.worldLoadFixes;
+        }
+        if (mixinClassName.contains(".startup.")) {
+            return settings.classPreload && settings.loaderPatches && !ModTargets.present("swiftboot");
+        }
+        if (mixinClassName.contains(".fancymenu.")) {
+            return ModTargets.check("fancymenu.intro", settings.compatFixes).active();
+        }
+        if (mixinClassName.contains(".moonlight.")) {
+            return switch (mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1)) {
+                case "GenerateTogetherMixin" -> ModTargets.check("moonlight.together", settings.compatFixes).active();
+                case "ColorNamesMixin" -> ModTargets.check("moonlight.colors", settings.compatFixes).active();
+                case "TextPatternsMixin" -> ModTargets.check("moonlight.text", settings.compatFixes).active();
+                case "SeparateTagsMixin" -> ModTargets.check("moonlight.tags", settings.compatFixes).active();
+                case "SingleTasksMixin" -> ModTargets.check("everycomp.generation", settings.compatFixes).active();
+                default -> ModTargets.check("moonlight.pool", settings.compatFixes).active();
+            };
+        }
+        if (mixinClassName.contains(".vortex.")) {
+            return ModTargets.check("vortex.glow", settings.compatFixes).active();
+        }
+        if (mixinClassName.contains(".tabs.ComputerCraft")) {
+            // Without the second one nothing would ever fill the tabs.
+            return ModTargets.check("computercraft.tabs", settings.worldLoadFixes).active()
+                && ModTargets.check("computercraft.itemGroups", settings.worldLoadFixes).active();
+        }
+        if (mixinClassName.contains(".tabs.")) {
+            return ModTargets.check("everycomp.entries", settings.worldLoadFixes).active()
+                && ModTargets.check("everycomp.tabs", settings.worldLoadFixes).active()
+                && ModTargets.check("everycomp.modules", settings.worldLoadFixes).active()
+                && ModTargets.check("moonlight.tabEvent", settings.worldLoadFixes).active();
+        }
         if (mixinClassName.contains(".spawn.")) {
             return settings.spawnFixes;
+        }
+        if (mixinClassName.endsWith(".SableClientPropertiesMixin")) {
+            return ModTargets.check("sable.packet", settings.worldLoadFixes).active();
         }
         if (mixinClassName.contains(".sable.")) {
             return ModTargets.check("sable", settings.worldLoadFixes).active();
