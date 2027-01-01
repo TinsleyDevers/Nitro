@@ -1,6 +1,16 @@
 # Changelog
 
 ## 1.6.0
+### Speed
+Measured on my 470 mod pack with Java 25 and shaders on:
+- Start to main menu: 35 seconds (1.5.0 took 2:12)
+- Main menu to playing in a world: 15 seconds (1.5.0 took 1:39)
+- Both together: 50 seconds (1.5.0 took 3:51)
+- FPS standing in the world: 227 (201 with 1.5.0)
+
+You'll gain less at startup if your pack already had ModernFix's dynamic resources on.
+
+No Nitro vs Nitro, from an older test with over 1,000 mods on Java 25: 3:57 to the main menu without it, 1:51 with 1.3.0.
 ### New
 - Models load when you first see them instead of all at startup (needs ModernFix, which has this but leaves it off).
   If a block or item looks wrong, turn off "Load models on demand" in Nitro's settings.
